@@ -308,11 +308,16 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "reanalyzing", Order = 8, EmitDefaultValue = false)]
         public bool Reanalyzing { get; set; }
 
+        // The encounters data's folders, in the user's order (EncounterFolders).
+        [DataMember(Name = "folders", Order = 9)]
+        public List<string> Folders { get; set; } = new List<string>();
+
         // Everything the page shows from the store. Data a feature adds to EncounterStore goes here too.
         public EncounterDataMessage With(EncounterStore store)
         {
             Encounters = store.Encounters;
             Blacklist = store.Blacklist;
+            Folders = store.Folders;
             return this;
         }
     }

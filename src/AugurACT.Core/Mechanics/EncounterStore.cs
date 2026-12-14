@@ -24,6 +24,10 @@ namespace AugurACT.Core.Mechanics
         [DataMember(Name = "eventTextBlacklist", Order = 1)]
         public List<EventTextRecord> Blacklist { get; set; } = new List<EventTextRecord>();
 
+        // The user's folders, in their order (EncounterFolders).
+        [DataMember(Name = "folders", Order = 2)]
+        public List<string> Folders { get; set; } = new List<string>();
+
         public static EncounterStore Load(string path)
         {
             if (!File.Exists(path))
@@ -36,6 +40,7 @@ namespace AugurACT.Core.Mechanics
                 var store = (EncounterStore)new DataContractJsonSerializer(typeof(EncounterStore)).ReadObject(stream);
                 store.Encounters ??= new List<EncounterRecord>();
                 store.Blacklist ??= new List<EventTextRecord>();
+                store.Folders ??= new List<string>();
                 foreach (var encounter in store.Encounters)
                 {
                     encounter.Bosses ??= new List<NpcRecord>();
@@ -59,6 +64,7 @@ namespace AugurACT.Core.Mechanics
                     }
                 }
 
+                EncounterFolders.Normalize(store);
                 store.Sort();
                 return store;
             }
@@ -122,7 +128,7 @@ namespace AugurACT.Core.Mechanics
             var result = new EncounterUpdateResult { IsNew = encounter == null };
             if (encounter == null)
             {
-                encounter = new EncounterRecord { Zone = ZoneName(zone), FirstRecorded = day };
+                encounter = new EncounterRecord { Zone = ZoneName(zone), FirstRecorded = day, Places = { EncounterFolders.Unorganized } };
                 Encounters.Add(encounter);
             }
 
@@ -197,11 +203,14 @@ namespace AugurACT.Core.Mechanics
         }
 
         // Moves an encounter by offset places (-1 is up) among the encounters of its own zone, stopping at either
-        // end of the zone. False when it didn't move.
-        public bool MoveEncounter(string? zone, string? name, int offset)
+        // end of the zone. With a place (a folder, or "" for Unorganized), only the zone's encounters shown there
+        // count, so it moves past the next one listed there. The order is the same in every place. False when it
+        // didn't move.
+        public bool MoveEncounter(string? zone, string? name, int offset, string? place = null)
         {
             var encounter = FindByName(zone, name) ?? throw new ArgumentException("That encounter isn't in the encounters data.");
-            var inZone = Encounters.Where(e => string.Equals(e.Zone, encounter.Zone, StringComparison.OrdinalIgnoreCase)).ToList();
+            var inZone = Encounters.Where(e => string.Equals(e.Zone, encounter.Zone, StringComparison.OrdinalIgnoreCase)
+                && (place == null || e.Places.Contains(place))).ToList();
             var places = inZone.Select(e => Encounters.IndexOf(e)).ToList();
             if (!ListOrder.Move(inZone, e => e == encounter, offset))
             {
@@ -263,6 +272,10 @@ namespace AugurACT.Core.Mechanics
         // Buffs and detrimentals the user recorded by hand, with their tooltips, screenshots and notes.
         [DataMember(Name = "effects", Order = 8)]
         public List<EffectRecord> Effects { get; set; } = new List<EffectRecord>();
+
+        // The folders it is in, with "" for Unorganized; never empty (EncounterFolders).
+        [DataMember(Name = "places", Order = 9)]
+        public List<string> Places { get; set; } = new List<string>();
     }
 
     // One NPC and what is known about its mechanics. More mechanics will add fields here.

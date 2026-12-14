@@ -209,9 +209,20 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
 
 - **An encounter is its zone plus its set of main NPCs** (bosses). Several can be chosen for bosses fought
   together. Recording another fight with the same zone and bosses adds to that encounter.
+- **Folders organize encounters** (`folders` in the file, in the user's order; each encounter's `places` lists the
+  folders it is in, with `""` for Unorganized, where new encounters go). A folder is only organization, like an
+  expansion: an encounter is still its zone and bosses, unique in the file, and every place it shows in is the same
+  record, so a change shows everywhere. "Create folder +" at the top of the Encounters data tab makes one; Rename,
+  the arrows and the red cross on its head rename, order and delete it (encounters only in a deleted folder go to
+  Unorganized). "Move / Copy" on an encounter, or on a zone's head for all of that zone's encounters in that
+  place, puts them in another folder or Unorganized: moving takes them out of where they were, copying leaves them
+  there too. The red cross on an encounter in several places asks whether to remove it from this place only or
+  everywhere; in only one place, it removes the encounter from the file. Files from before folders load with every
+  encounter in Unorganized.
 - **Zones are listed alphabetically; a zone's encounters in the user's order**, new ones last. On the Encounters
   data tab, the arrows at the end of an encounter's row move it up or down within its zone (not while
-  filtering), and the red cross after them removes the encounter, with everything recorded for it, after asking.
+  filtering). The order is the same in every place; in a folder, the arrows move it past the next encounter of the
+  zone shown there.
 - **Every other NPC in the fight is an add**, listed under the encounter. The red cross at the end of its row
   removes one; a later fight it shows up in records it again.
 - **Each NPC carries its own mechanic flags.** Today that is only `releasesBarrage`: yes once any recorded fight

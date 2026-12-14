@@ -489,18 +489,77 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
   send({ type: 'update-encounter', id: encounter.id, bosses });
 });
 
+// ---- small popovers: a question and its buttons beside the control that asked ----
+
+let openPop = null; // { wrap, box, anchor }; one at a time
+// Shows nodes in a small panel beside anchor, inside wrap (which it's placed against). side is where: 'right' of
+// it, or 'left' for controls at the end of a row. Clicks inside never reach the row or section around it.
+function popover(wrap, anchor, label, nodes, focus, side = 'right') {
+  const again = openPop?.anchor === anchor;
+  closePop();
+  if (again) return;
+  wrap.classList.add('pop-anchor');
+  const box = make('div', `pop pop-${side}`);
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', label);
+  box.append(...nodes);
+  box.addEventListener('click', (event) => event.stopPropagation());
+  box.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') closePop(true);
+  });
+  wrap.appendChild(box);
+  // Kept inside the window: flipped to the other side when it would run off this one.
+  const edge = 8;
+  const rect = box.getBoundingClientRect();
+  if (side === 'right' && rect.right > document.documentElement.clientWidth - edge) box.className = 'pop pop-left';
+  else if (side === 'left' && rect.left < edge) box.className = 'pop pop-right';
+  openPop = { wrap, box, anchor };
+  (focus || box.querySelector('button, select, input'))?.focus();
+}
+
+function closePop(refocus = false) {
+  if (!openPop) return;
+  const { box, anchor } = openPop;
+  openPop = null;
+  box.remove();
+  if (refocus) anchor.focus();
+}
+
+// A click anywhere else closes it (clicks inside stop before reaching here).
+document.addEventListener('click', () => closePop());
+
+function button(label, className, run, title) {
+  const b = make('button', className, label);
+  b.type = 'button';
+  if (title) b.title = title;
+  b.addEventListener('click', (event) => {
+    event.stopPropagation();
+    run(b);
+  });
+  return b;
+}
+
+// A question with buttons, as a popover: choices are [label, run, primary?]; Cancel is added last.
+function ask(wrap, anchor, question, choices, side) {
+  const buttons = choices.map(([label, run, primary]) => button(label, primary ? 'primary' : null, () => {
+    closePop();
+    run();
+  }));
+  popover(wrap, anchor, question, [make('span', null, question), ...buttons, button('Cancel', null, () => closePop(true))], buttons[0], side);
+}
+
 // ---- encounters data ----
 
 // Mechanics that record a yes/no per NPC in the encounters data (EncounterStore's NpcRecord).
 const dataFlags = mechanics.filter((m) => m.dataFlag).map((m) => m.dataFlag);
 
 // A yes/no as a small box: a check for yes, a red cross for no. With edit(value), inside ACT, it's a button that
-// asks first, in a small confirmation beside it; without, it only shows. note is its tooltip when read-only.
-let openConfirm = null; // the confirmation shown, if any; one at a time
+// asks first, beside it; without, it only shows. note is its tooltip when read-only.
 function flagBox(value, label, edit = null, note = '') {
   const wrap = make('span', 'flag');
   const text = `${label}: ${value ? 'yes' : 'no'}`;
-  const box = make(edit ? 'button' : 'span', `flag-box ${value ? 'yes' : 'no'}`, value ? '\u2713' : '\u2715');
+  const box = make(edit ? 'button' : 'span', `flag-box ${value ? 'yes' : 'no'}`, value ? '✓' : '✕');
   wrap.appendChild(box);
   if (!edit) {
     box.setAttribute('role', 'img');
@@ -511,67 +570,51 @@ function flagBox(value, label, edit = null, note = '') {
   box.type = 'button';
   box.title = `${text}. Click to change.`;
   box.setAttribute('aria-label', box.title);
-  // Nothing in here expands or collapses the row it's in.
-  wrap.addEventListener('click', (event) => event.stopPropagation());
-  wrap.addEventListener('keydown', (event) => {
-    event.stopPropagation();
-    if (event.key === 'Escape') closeConfirm(true);
-  });
-  box.addEventListener('click', () => {
-    const open = openConfirm?.wrap === wrap;
-    closeConfirm();
-    if (open) return;
-    const confirmBox = make('span', 'flag-confirm');
-    confirmBox.setAttribute('role', 'group');
-    confirmBox.setAttribute('aria-label', `Change ${label} to ${value ? 'no' : 'yes'}`);
-    const change = make('button', 'primary', 'Change');
-    change.type = 'button';
-    change.addEventListener('click', () => {
-      closeConfirm();
-      edit(!value);
-    });
-    const cancel = make('button', null, 'Cancel');
-    cancel.type = 'button';
-    cancel.addEventListener('click', () => closeConfirm(true));
-    confirmBox.append(make('span', null, `Change to ${value ? 'No' : 'Yes'}?`), change, cancel);
-    wrap.appendChild(confirmBox);
-    openConfirm = { wrap, confirmBox, box };
-    change.focus();
+  box.addEventListener('click', (event) => {
+    event.stopPropagation(); // not the row's expand
+    ask(wrap, box, `Change to ${value ? 'No' : 'Yes'}?`, [['Change', () => edit(!value), true]]);
   });
   return wrap;
 }
-
-function closeConfirm(refocus = false) {
-  if (!openConfirm) return;
-  const { confirmBox, box } = openConfirm;
-  openConfirm = null;
-  confirmBox.remove();
-  if (refocus) box.focus();
-}
-
-// A click anywhere else closes the confirmation (clicks inside a flag stop before reaching here).
-document.addEventListener('click', () => closeConfirm());
 
 // Sets a mechanic's flag on one NPC of a recorded encounter.
 function setFlag(record, npc, flag, value) {
   send({ type: 'set-npc-flag', zone: record.zone, name: record.name, npc: npc.name, flag: flag.field, value });
 }
 
-const openRecords = new Set(); // "zone|name" of expanded encounters, kept across re-renders
-const recordRows = new Map(); // "zone|name" -> its row, as last rendered
+// Folders organize the encounters (EncounterFolders in Core): each record lists its places, folder names with ''
+// for Unorganized. A record shows in each of its places; all of them are the same record.
+const UNORGANIZED = '';
+const placeName = (place) => (place === UNORGANIZED ? 'Unorganized' : place);
 const recordKey = (record) => `${record.zone}|${record.name}`;
+const openRecords = new Set(); // "place|zone|name" of expanded encounters, kept across re-renders
+const closedSections = new Set(); // "folder" or "place|zone" of collapsed folders and zones
+const recordRows = new Map(); // "zone|name" -> its first row, as last rendered
+let renaming = null; // the folder being renamed
+let creating = false; // the new folder field is shown
+
+function folders() {
+  return encounterData?.folders || [];
+}
+
+// Where a record is shown first: its first folder in the folders' order, else Unorganized.
+function firstPlace(record) {
+  return folders().find((f) => record.places.includes(f)) ?? UNORGANIZED;
+}
 
 // Shows a recorded encounter on the Encounters data tab: expanded, scrolled to and briefly highlighted.
 function viewRecord(record) {
-  const key = recordKey(record);
-  openRecords.add(key);
+  const place = firstPlace(record);
+  openRecords.add(`${place}|${recordKey(record)}`);
+  closedSections.delete(`f|${place}`);
+  closedSections.delete(`z|${place}|${record.zone.toLowerCase()}`);
   showTab('data');
   renderData();
-  if (!recordRows.has(key)) { // hidden by the filter
+  if (!recordRows.has(recordKey(record))) { // hidden by the filter
     $('data-filter').value = '';
     renderData();
   }
-  const row = recordRows.get(key);
+  const row = recordRows.get(recordKey(record));
   if (!row) return;
   row.scrollIntoView({ block: 'start' });
   row.focus({ preventScroll: true });
@@ -579,110 +622,295 @@ function viewRecord(record) {
   setTimeout(() => row.classList.remove('flash'), 1600);
 }
 
+// A folding section: a head with a toggle (caret and title) and actions after it, and a body. key remembers
+// whether it's collapsed.
+function section(className, key, titleNodes, actions = []) {
+  const block = make('div', `data-section ${className}`);
+  const head = make('div', 'section-head');
+  const toggle = make('button', 'section-toggle');
+  toggle.type = 'button';
+  toggle.append(make('span', 'caret'), ...titleNodes);
+  const body = make('div', 'section-body');
+  const apply = () => {
+    const open = !closedSections.has(key);
+    body.hidden = !open;
+    block.classList.toggle('closed', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  toggle.addEventListener('click', () => {
+    if (closedSections.has(key)) closedSections.delete(key);
+    else closedSections.add(key);
+    apply();
+  });
+  head.append(toggle, ...actions);
+  block.append(head, body);
+  apply();
+  return { block, head, body };
+}
+
+// The Move / Copy popover: to which other place, for one encounter (record) or a zone's encounters in place.
+function placeButton(place, zone, record) {
+  const wrap = make('span', 'place');
+  const what = record ? record.name : `${zone}'s encounters here`;
+  const anchor = button('Move / Copy', 'place-button', () => {
+    const select = make('select');
+    select.setAttribute('aria-label', 'To');
+    for (const to of [...folders(), UNORGANIZED]) {
+      if (to === place) continue;
+      const has = record?.places.includes(to);
+      select.appendChild(new Option(`${placeName(to)}${has ? ' (has it)' : ''}`, to));
+    }
+    const go = (copy) => {
+      closePop();
+      send({ type: 'place-encounter', zone, name: record?.name, from: place, to: select.value, copy });
+    };
+    const move = button('Move', 'primary', () => go(false), `Put ${what} in the chosen place, and take it out of ${placeName(place)}`);
+    const copy = button('Copy', null, () => go(true), `Put ${what} in the chosen place too, leaving it in ${placeName(place)}`);
+    // Both buttons sit at the right end of their row or head, so it opens to their left.
+    popover(wrap, anchor, `Move or copy ${what}`, [make('span', null, 'To'), select, move, copy, button('Cancel', null, () => closePop(true))], select, 'left');
+  }, record ? `Move or copy ${record.name} to a folder` : `Move or copy all of ${zone} in ${placeName(place)} to a folder`);
+  wrap.appendChild(anchor);
+  return wrap;
+}
+
 function renderData() {
   const zonesHost = $('data-zones');
+  closePop();
   zonesHost.replaceChildren();
   recordRows.clear();
+  renderCreate();
   if (!encounterData) return;
 
   $('data-path').textContent = encounterData.path ? `Saved in ${encounterData.path}` : '';
   const filter = $('data-filter').value.trim().toLowerCase();
-  const records = encounterData.encounters || [];
-  // In the data's order: zones alphabetically, each zone's encounters in the user's order. Zones match ignoring
-  // case, as in EncounterStore.
+  const records = (encounterData.encounters || []).filter((record) => !filter
+    || [record.zone, record.name, ...record.adds.map((a) => a.name)].join('\n').toLowerCase().includes(filter));
+  const list = folders();
+  // Only the whole list can be reordered: filtered, a move could swap with a hidden neighbour.
+  const ordered = host && !filter;
+  // Moving and copying need somewhere to go.
+  const placeable = host && list.length > 0;
+
+  let shown = 0;
+  list.forEach((folder, index) => {
+    const inFolder = records.filter((r) => r.places.includes(folder));
+    if (filter && !inFolder.length) return;
+    shown += inFolder.length;
+    zonesHost.appendChild(folderBlock(folder, index, list.length, inFolder, ordered, placeable));
+  });
+  const unorganized = records.filter((r) => r.places.includes(UNORGANIZED));
+  shown += unorganized.length;
+  if (!list.length) {
+    // No folders yet: the zones, as they always were.
+    zonesHost.append(...zoneBlocks(UNORGANIZED, unorganized, ordered, placeable));
+  } else if (unorganized.length) {
+    const { block, body } = section('data-folder unorganized', `f|${UNORGANIZED}`,
+      [make('span', 'folder-name', 'Unorganized'), make('span', 'muted', ` · ${plural(unorganized.length, 'encounter')}`)]);
+    body.append(...zoneBlocks(UNORGANIZED, unorganized, ordered, placeable));
+    zonesHost.appendChild(block);
+  }
+
+  $('data-empty').hidden = shown > 0 || (!filter && list.length > 0);
+  $('data-empty').textContent = (encounterData.encounters || []).length
+    ? 'No encounter matches the filter.'
+    : 'No encounters recorded yet. Use "Add +" on a fight in the Encounters tab.';
+}
+
+// The "Create folder +" button at the top, or the field to name the new folder.
+function renderCreate() {
+  const holder = $('data-create');
+  holder.replaceChildren();
+  if (!host) return;
+  if (!creating) {
+    holder.appendChild(button('Create folder +', 'create-folder', () => {
+      creating = true;
+      renderCreate();
+    }, 'Make a folder, like an expansion, to organize encounters in'));
+    return;
+  }
+  const form = make('form', 'name-form');
+  const input = make('input');
+  Object.assign(input, { type: 'text', placeholder: 'Folder name', spellcheck: false, autocomplete: 'off' });
+  input.setAttribute('aria-label', 'New folder name');
+  const cancel = () => {
+    creating = false;
+    renderCreate();
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!input.value.trim()) return;
+    creating = false;
+    send({ type: 'create-folder', folder: input.value });
+  });
+  input.addEventListener('keydown', (event) => { if (event.key === 'Escape') cancel(); });
+  const create = make('button', 'primary', 'Create');
+  create.type = 'submit';
+  form.append(input, create, button('Cancel', null, cancel));
+  holder.appendChild(form);
+  input.focus();
+}
+
+// A folder: its head (name, count; inside ACT Rename, arrows and remove cross) and its zones.
+function folderBlock(folder, index, count, records, ordered, placeable) {
+  const name = make('span', 'folder-name', folder);
+  const actions = [];
+  if (host) {
+    const rename = button('Rename', null, () => {
+      renaming = folder;
+      renderData();
+    }, 'Rename this folder');
+    const order = orderButtons(index, count, (offset) => send({ type: 'move-folder', folder, offset }), 'this folder');
+    const removeWrap = make('span', 'remove-wrap');
+    const remove = button('×', 'remove-x', () => ask(removeWrap, remove,
+      `Delete the folder ${folder}? Encounters only in it go to Unorganized.`,
+      [['Delete', () => send({ type: 'remove-folder', folder }), true]], 'left'), `Delete the folder ${folder}`);
+    remove.setAttribute('aria-label', remove.title);
+    removeWrap.appendChild(remove);
+    if (ordered) actions.push(rename, order, removeWrap);
+    else actions.push(rename, removeWrap);
+  }
+  const { block, head, body } = section('data-folder', `f|${folder}`,
+    [name, make('span', 'muted', ` · ${plural(records.length, 'encounter')}`)], actions);
+  if (renaming === folder) head.replaceChildren(renameForm(folder));
+  if (!records.length) {
+    body.appendChild(make('p', 'muted hint', placeable
+      ? 'Nothing here yet. Use "Move / Copy" on an encounter or a zone to put it here.'
+      : 'Nothing here yet.'));
+  }
+  body.append(...zoneBlocks(folder, records, ordered, placeable));
+  return block;
+}
+
+function renameForm(folder) {
+  const form = make('form', 'name-form');
+  const input = make('input');
+  Object.assign(input, { type: 'text', value: folder, spellcheck: false, autocomplete: 'off' });
+  input.setAttribute('aria-label', `New name for ${folder}`);
+  const cancel = () => {
+    renaming = null;
+    renderData();
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = input.value.trim();
+    renaming = null;
+    if (!name || name === folder) return renderData();
+    send({ type: 'rename-folder', folder, newName: name });
+  });
+  input.addEventListener('keydown', (event) => { if (event.key === 'Escape') cancel(); });
+  const save = make('button', 'primary', 'Save');
+  save.type = 'submit';
+  form.append(input, save, button('Cancel', null, cancel));
+  setTimeout(() => {
+    input.focus();
+    input.select();
+  });
+  return form;
+}
+
+// The zones of the records shown in place, in the data's order: zones alphabetically, each zone's encounters in
+// the user's order. Zones match ignoring case, as in EncounterStore.
+function zoneBlocks(place, records, ordered, placeable) {
   const zones = new Map(); // lower-case zone -> { zone, list }
   for (const record of records) {
-    const text = [record.zone, record.name, ...record.adds.map((a) => a.name)].join('\n').toLowerCase();
-    if (filter && !text.includes(filter)) continue;
     const zoneKey = record.zone.toLowerCase();
     if (!zones.has(zoneKey)) zones.set(zoneKey, { zone: record.zone, list: [] });
     zones.get(zoneKey).list.push(record);
   }
-  // Only the whole list can be reordered: filtered, a move could swap with a hidden neighbour.
-  const ordered = host && !filter;
 
-  // Inside ACT, each row ends in its order arrows and remove cross, as event text rows do.
+  // Inside ACT, each row ends in its Move / Copy, order arrows and remove cross, as event text rows do.
   const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated'],
-    ...(host ? [[''], ['']] : [])];
-  for (const { zone, list } of zones.values()) {
-    const block = make('details', 'data-zone');
-    block.open = true;
-    const summary = make('summary', null, zone);
-    summary.append(make('span', 'muted', ` · ${plural(list.length, 'encounter')}`));
-    block.appendChild(summary);
-
+    ...(host ? [[''], [''], ['']] : [])];
+  return [...zones.values()].map(({ zone, list }) => {
+    const { block, body } = section('data-zone', `z|${place}|${zone.toLowerCase()}`,
+      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`)],
+      placeable ? [placeButton(place, zone, null)] : []);
     const table = make('table', 'data-table');
     const head = table.createTHead().insertRow();
     for (const [text, cls] of headers) head.appendChild(make('th', cls, text));
-    const body = table.createTBody();
-    list.forEach((record, index) => {
-      const key = recordKey(record);
-      const row = body.insertRow();
-      recordRows.set(key, row);
-      row.className = 'record';
-      row.tabIndex = 0;
-      row.insertCell().append(make('span', 'caret'), document.createTextNode(record.name));
-      for (const flag of dataFlags) {
-        const cell = row.insertCell();
-        cell.className = 'center';
-        // The encounter's own yes/no is any boss's; with one boss it's that boss's, so it can be changed here.
-        const only = record.bosses.length === 1 ? record.bosses[0] : null;
-        cell.appendChild(flagBox(record.bosses.some((b) => b[flag.field]), flag.describe(record.name),
-          host && only ? (value) => setFlag(record, only, flag, value) : null,
-          only ? '' : `Yes when any boss is; change it per boss when the encounter is expanded.`));
-      }
-      Object.assign(row.insertCell(), { className: 'num', textContent: String(record.adds.length) });
-      Object.assign(row.insertCell(), { className: 'num', textContent: String(record.updates) });
-      row.insertCell().textContent = record.updated || '';
-      if (host) {
-        const order = row.insertCell();
-        order.className = 'order-cell';
-        if (ordered) {
-          order.appendChild(orderButtons(index, list.length,
-            (offset) => send({ type: 'move-encounter', zone: record.zone, name: record.name, offset }), 'this encounter'));
-        }
-        removeCell(row, `Remove ${record.name} from the encounters data`, () => {
-          // Unlike a text or an add, this takes everything recorded for the encounter with it.
-          if (!confirm(`Remove ${record.name} (${record.zone}) from the encounters data, with its event texts, triggers, buffs and detrimentals?`)) return;
-          send({ type: 'remove-encounter', zone: record.zone, name: record.name });
-        });
-      }
+    const tbody = table.createTBody();
+    list.forEach((record, index) => recordRow(tbody, record, place, index, list.length, headers.length, ordered, placeable));
+    body.appendChild(table);
+    return block;
+  });
+}
 
-      const detail = body.insertRow();
-      detail.className = 'record-detail';
-      const cell = detail.insertCell();
-      cell.colSpan = headers.length;
-      cell.appendChild(npcList('Bosses', record, record.bosses));
-      cell.appendChild(npcList('Adds', record, record.adds, host
-        ? (npc) => send({ type: 'remove-add', zone: record.zone, name: record.name, add: npc.name })
-        : null));
-      for (const feature of features) if (feature.recordSection) cell.appendChild(feature.recordSection(record));
-
-      const setOpen = (open) => {
-        detail.hidden = !open;
-        row.classList.toggle('open', open);
-        row.setAttribute('aria-expanded', String(open));
-        if (open) openRecords.add(key);
-        else openRecords.delete(key);
-      };
-      setOpen(openRecords.has(key));
-      row.addEventListener('click', () => setOpen(detail.hidden));
-      row.addEventListener('keydown', (event) => {
-        if (event.target !== row) return; // the order arrows' own keys
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          setOpen(detail.hidden);
-        }
-      });
+// One encounter's row in place, and the row under it with its details (shown when expanded).
+function recordRow(body, record, place, index, count, columns, ordered, placeable) {
+  const key = `${place}|${recordKey(record)}`;
+  const row = body.insertRow();
+  if (!recordRows.has(recordKey(record))) recordRows.set(recordKey(record), row);
+  row.className = 'record';
+  row.tabIndex = 0;
+  row.insertCell().append(make('span', 'caret'), document.createTextNode(record.name));
+  for (const flag of dataFlags) {
+    const cell = row.insertCell();
+    cell.className = 'center';
+    // The encounter's own yes/no is any boss's; with one boss it's that boss's, so it can be changed here.
+    const only = record.bosses.length === 1 ? record.bosses[0] : null;
+    cell.appendChild(flagBox(record.bosses.some((b) => b[flag.field]), flag.describe(record.name),
+      host && only ? (value) => setFlag(record, only, flag, value) : null,
+      only ? '' : 'Yes when any boss is; change it per boss when the encounter is expanded.'));
+  }
+  Object.assign(row.insertCell(), { className: 'num', textContent: String(record.adds.length) });
+  Object.assign(row.insertCell(), { className: 'num', textContent: String(record.updates) });
+  row.insertCell().textContent = record.updated || '';
+  if (host) {
+    const actions = row.insertCell();
+    actions.className = 'et-actions';
+    if (placeable) actions.appendChild(placeButton(place, record.zone, record));
+    const order = row.insertCell();
+    order.className = 'order-cell';
+    if (ordered) {
+      order.appendChild(orderButtons(index, count,
+        (offset) => send({ type: 'move-encounter', zone: record.zone, name: record.name, offset, place }), 'this encounter'));
+    }
+    const removeAt = removeCell(row, `Remove ${record.name}`, () => {
+      const cross = removeAt.querySelector('button');
+      const remove = (where) => send({ type: 'remove-encounter', zone: record.zone, name: record.name, place: where });
+      // Elsewhere too: this place or everywhere. Only here: from the encounters data, with everything recorded.
+      if (record.places.length > 1) {
+        const others = record.places.filter((p) => p !== place).map(placeName).join(', ');
+        ask(removeAt, cross, `Remove ${record.name} from ${placeName(place)} only (it stays in ${others}), or everywhere?`, [
+          [`Remove from ${placeName(place)}`, () => remove(place), true],
+          ['Remove everywhere', () => remove(null)],
+        ], 'left');
+      } else {
+        ask(removeAt, cross, `Remove ${record.name} from the encounters data, with its event texts, triggers, buffs and detrimentals?`,
+          [['Remove', () => remove(null), true]], 'left');
+      }
     });
-    block.appendChild(table);
-    zonesHost.appendChild(block);
   }
 
-  $('data-empty').hidden = zones.size > 0;
-  $('data-empty').textContent = records.length
-    ? 'No encounter matches the filter.'
-    : 'No encounters recorded yet. Use "Add +" on a fight in the Encounters tab.';
+  const detail = body.insertRow();
+  detail.className = 'record-detail';
+  const cell = detail.insertCell();
+  cell.colSpan = columns;
+  if (record.places.length > 1) {
+    cell.appendChild(make('p', 'muted hint', `Also in ${record.places.filter((p) => p !== place).map(placeName).join(', ')}. It's the same encounter there: changes show in every place.`));
+  }
+  cell.appendChild(npcList('Bosses', record, record.bosses));
+  cell.appendChild(npcList('Adds', record, record.adds, host
+    ? (npc) => send({ type: 'remove-add', zone: record.zone, name: record.name, add: npc.name })
+    : null));
+  for (const feature of features) if (feature.recordSection) cell.appendChild(feature.recordSection(record));
+
+  const setOpen = (open) => {
+    detail.hidden = !open;
+    row.classList.toggle('open', open);
+    row.setAttribute('aria-expanded', String(open));
+    if (open) openRecords.add(key);
+    else openRecords.delete(key);
+  };
+  setOpen(openRecords.has(key));
+  row.addEventListener('click', () => setOpen(detail.hidden));
+  row.addEventListener('keydown', (event) => {
+    if (event.target !== row) return; // the buttons' own keys
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setOpen(detail.hidden);
+    }
+  });
 }
 
 // remove(npc), when given, puts a remove cross at the end of each row. Inside ACT, the flags can be changed.

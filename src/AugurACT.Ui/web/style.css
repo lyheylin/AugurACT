@@ -153,9 +153,27 @@ button.link:hover:not(:disabled) { background: transparent; }
 /* Encounters data */
 .data-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 4px; }
 #data-filter { font: inherit; padding: 3px 8px; min-width: 260px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--fg); }
-.data-zone { margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 4px; }
-.data-zone > summary { cursor: pointer; padding: 5px 10px; background: var(--panel); font-weight: 600; }
-.data-zone > summary .muted { font-weight: normal; }
+/* Folders (the user's own, and Unorganized) hold zones; zones hold encounters. Both fold. */
+.data-section { margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 4px; }
+.section-head { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; background: var(--panel); }
+.data-section.closed > .section-head { border-radius: 4px; }
+button.section-toggle { flex: 1; display: flex; align-items: baseline; min-width: 0; padding: 3px 6px; border: 0; background: transparent;
+  text-align: left; font-weight: 600; }
+button.section-toggle:hover:not(:disabled) { background: transparent; }
+.section-toggle .muted { font-weight: normal; white-space: pre; }
+.data-section.closed .section-toggle .caret::before { content: "\25B8"; }
+.section-toggle .caret::before { content: "\25BE"; }
+.data-folder { border-color: var(--accent); }
+.data-folder > .section-head { padding: 4px 8px 4px 2px; font-size: 15px; }
+.data-folder.unorganized { border-color: var(--rule); }
+.data-folder > .section-body { padding: 8px 8px 0; }
+.data-folder > .section-body > .hint { margin: 0 0 8px; }
+.section-head .order { margin: 0 2px; }
+.section-head button:not(.section-toggle):not(.remove-x) { padding: 1px 8px; font-size: 12px; font-weight: normal; }
+.section-head .name-form { flex: 1; padding: 2px 0 2px 8px; }
+button.create-folder { padding: 5px 14px; font-weight: 600; }
+.name-form { display: flex; align-items: center; gap: 6px; }
+.name-form input { min-width: 220px; }
 .data-table th, .npc-list th { position: static; background: transparent; color: var(--muted); font-weight: 600; font-size: 12px; }
 .data-table > thead th:first-child { width: 55%; }
 .data-table tr.record { cursor: pointer; }
@@ -169,10 +187,16 @@ button.link:hover:not(:disabled) { background: transparent; }
 .flag-box.yes, button.flag-box.yes:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .flag-box.no, button.flag-box.no:hover:not(:disabled) { background: var(--error); border-color: var(--error); }
 button.flag-box:hover:not(:disabled) { filter: brightness(1.15); }
-.flag-confirm { position: absolute; z-index: 5; left: calc(100% + 6px); top: 50%; transform: translateY(-50%);
-  display: flex; align-items: center; gap: 6px; padding: 4px 6px; white-space: nowrap; font-size: 12px; font-weight: normal;
-  background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
-.flag-confirm button { padding: 1px 8px; font-size: 12px; }
+
+/* A question and its buttons beside the control that asked (popover() in app.js). */
+.pop-anchor { position: relative; }
+.place, .remove-wrap { display: inline-block; }
+.pop { position: absolute; z-index: 5; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px; white-space: nowrap; font-size: 12px; font-weight: normal; color: var(--fg);
+  text-align: left; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.pop-right { left: calc(100% + 6px); }
+.pop-left { right: calc(100% + 6px); }
+.pop button, .pop select { padding: 1px 8px; font-size: 12px; }
 
 .data-table tr.record.flash { animation: record-flash 1.6s ease-out; }
 @keyframes record-flash { from { background: var(--accent); color: var(--bg); } }
