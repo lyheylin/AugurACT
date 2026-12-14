@@ -219,6 +219,15 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
   there too. The red cross on an encounter in several places asks whether to remove it from this place only or
   everywhere; in only one place, it removes the encounter from the file. Files from before folders load with every
   encounter in Unorganized.
+- **Export and import** (top of the Encounters data tab). Export picks folders, zones and encounters in a tree
+  (each level's box checks everything under it, and Everything checks all) and a name, and saves a `.aug` file:
+  the encounters data's JSON with `"format": "AugurACT encounters export"` and a version, the export's name and
+  date, and the images its buffs and detrimentals use (base64), so it works on another PC. An encounter in
+  several folders is exported only in the folders it was checked in. The event text blacklist isn't exported.
+  Import loads a `.aug` and replaces the folders and encounters with its own (the blacklist stays); what was there
+  is first saved as `AugurACT.before-import.aug` next to the encounters data (in ACT's Config folder), images and
+  empty folders included. The import's notice shows that path and a "revert" button, which puts it back
+  straight away; importing that file does too.
 - **Zones are listed alphabetically; a zone's encounters in the user's order**, new ones last. On the Encounters
   data tab, the arrows at the end of an encounter's row move it up or down within its zone (not while
   filtering). The order is the same in every place; in a folder, the arrows move it past the next encounter of the

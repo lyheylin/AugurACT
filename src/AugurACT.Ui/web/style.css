@@ -86,6 +86,7 @@ td.remove-cell { width: 1px; padding-left: 2px; padding-right: 4px; text-align: 
 .tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--rule); font-weight: 600; }
 #refresh { margin-left: auto; }
 .notice { margin: 0 0 10px; padding: 6px 10px; border-radius: 4px; background: var(--selected); }
+.notice-action { margin-left: 6px; padding: 1px 10px; font-size: 12px; }
 .notice.error { background: transparent; border: 1px solid var(--error); color: var(--error); }
 
 /* Encounter list */
@@ -179,6 +180,17 @@ button.link { border: 0; background: transparent; padding: 0; color: var(--accen
 button.link:hover:not(:disabled) { background: transparent; }
 
 /* Encounters data */
+.data-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.data-tools .pop-wrap { display: inline-block; }
+#export-dialog { width: min(560px, calc(100vw - 32px)); }
+.export-all { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.export-tree, .export-tree ul { list-style: none; margin: 0; padding: 0; }
+.export-tree { max-height: 50vh; overflow: auto; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 4px; }
+.export-tree ul { padding-left: 22px; }
+.export-tree label { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.export-tree .export-folder > label { font-weight: 600; }
+.export-tree .export-zone > label { color: var(--muted); font-weight: 600; }
+.export-tree input, .export-all input { margin: 0; accent-color: var(--accent); }
 .data-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 4px; }
 #data-filter { font: inherit; padding: 3px 8px; min-width: 260px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--fg); }
 /* Folders (the user's own, and Unorganized) hold zones; zones hold encounters. Both fold. */

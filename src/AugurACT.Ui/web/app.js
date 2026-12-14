@@ -34,9 +34,20 @@ function duration(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-function notice(text, isError) {
+// action, when given, is [label, run]: a button after the text (like "Revert import").
+function notice(text, isError, action = null) {
   const box = $('notice');
   box.textContent = text;
+  if (action && text) {
+    const [label, run] = action;
+    const button = make('button', 'notice-action', label);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      button.disabled = true;
+      run();
+    });
+    box.append(' ', button);
+  }
   box.classList.toggle('error', !!isError);
   box.hidden = !text;
 }
@@ -989,7 +1000,7 @@ function onEncounterData(data) {
 
   if (data.updatedId == null) {
     if (data.error) notice(data.error, true);
-    else if (data.notice) notice(data.notice);
+    else if (data.notice) notice(data.notice, false, data.revertable ? ['revert', () => send({ type: 'revert-import' })] : null);
     return;
   }
 
@@ -1021,6 +1032,124 @@ function toast(text, isError) {
 }
 
 $('data-filter').addEventListener('input', renderData);
+
+// ---- export and import (.aug files; EncounterExport in Core) ----
+
+const exportDialog = $('export-dialog');
+let exportBoxes = []; // the tree's checkboxes: { box, leaves (for a group) or pick (for an encounter) }
+
+// A checkbox line in the export tree. A group's box checks everything under it; its state follows them.
+function exportNode(className, label, pick = null) {
+  const li = make('li', className);
+  const line = make('label');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.checked = true;
+  line.append(box, make('span', null, label));
+  li.appendChild(line);
+  const node = { box, li, pick, leaves: pick ? null : [] };
+  exportBoxes.push(node);
+  box.addEventListener('change', () => {
+    if (node.leaves) for (const leaf of node.leaves) leaf.box.checked = box.checked;
+    refreshExport();
+  });
+  return node;
+}
+
+// Folders (and Unorganized), then their zones, then the encounters in each. An encounter in two folders is two
+// lines, picked separately.
+function openExport() {
+  exportBoxes = [];
+  const tree = $('export-tree');
+  tree.replaceChildren();
+  const records = encounterData?.encounters || [];
+  const all = { box: $('export-all'), leaves: [] };
+  $('export-all').checked = true;
+  for (const place of [...folders(), UNORGANIZED]) {
+    const inPlace = records.filter((r) => r.places.includes(place));
+    if (!inPlace.length) continue;
+    const folderNode = exportNode('export-folder', `${placeName(place)} · ${plural(inPlace.length, 'encounter')}`);
+    const zones = make('ul');
+    const byZone = new Map();
+    for (const record of inPlace) {
+      const key = record.zone.toLowerCase();
+      if (!byZone.has(key)) byZone.set(key, []);
+      byZone.get(key).push(record);
+    }
+    for (const list of byZone.values()) {
+      const zoneNode = exportNode('export-zone', list[0].zone);
+      const items = make('ul');
+      for (const record of list) {
+        const leaf = exportNode('export-encounter', record.name, { place, zone: record.zone, name: record.name });
+        zoneNode.leaves.push(leaf);
+        folderNode.leaves.push(leaf);
+        all.leaves.push(leaf);
+        items.appendChild(leaf.li);
+      }
+      zoneNode.li.appendChild(items);
+      zones.appendChild(zoneNode.li);
+    }
+    folderNode.li.appendChild(zones);
+    tree.appendChild(folderNode.li);
+  }
+  exportBoxes.push(all);
+  $('export-all').onchange = () => {
+    for (const leaf of all.leaves) leaf.box.checked = $('export-all').checked;
+    refreshExport();
+  };
+  if (!$('export-name').value.trim()) $('export-name').value = 'AugurACT encounters';
+  refreshExport();
+  exportDialog.showModal();
+  $('export-name').focus();
+  $('export-name').select();
+}
+
+// Each group's box checked when all under it are, mixed when some are; the count and the Export button follow.
+function refreshExport() {
+  for (const node of exportBoxes) {
+    if (!node.leaves) continue;
+    const on = node.leaves.filter((l) => l.box.checked).length;
+    node.box.checked = on > 0 && on === node.leaves.length;
+    node.box.indeterminate = on > 0 && on < node.leaves.length;
+  }
+  const picks = exportPicks();
+  const encounters = new Set(picks.map((p) => `${p.zone}|${p.name}`)).size;
+  $('export-count').textContent = picks.length ? `${plural(encounters, 'encounter')} will be exported.` : 'Nothing chosen.';
+  $('export-save').disabled = !picks.length || !$('export-name').value.trim();
+}
+
+function exportPicks() {
+  return exportBoxes.filter((n) => n.pick && n.box.checked).map((n) => n.pick);
+}
+
+$('export-name').addEventListener('input', refreshExport);
+// Handled on submit, not on "close" (see the update dialog).
+exportDialog.querySelector('form').addEventListener('submit', (event) => {
+  if (event.submitter?.value !== 'export') return;
+  const picks = exportPicks();
+  if (!picks.length || !$('export-name').value.trim()) {
+    event.preventDefault();
+    return;
+  }
+  // The plugin asks where to save it.
+  send({ type: 'export-data', name: $('export-name').value.trim(), picks });
+});
+
+$('data-export').addEventListener('click', () => {
+  if (!(encounterData?.encounters || []).length) {
+    notice('There are no encounters to export yet.', true);
+    return;
+  }
+  openExport();
+});
+
+$('data-import').addEventListener('click', (event) => {
+  event.stopPropagation();
+  const anchor = $('data-import');
+  ask(anchor.parentElement, anchor,
+    'Replace the encounters data with an export (.aug)? What’s there now is saved first, so it can be imported back.',
+    [['Choose file…', () => send({ type: 'import-data' }), true]]);
+});
 
 // ---- tabs ----
 

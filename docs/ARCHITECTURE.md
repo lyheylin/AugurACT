@@ -37,6 +37,9 @@ The page and plugin exchange small JSON messages, defined in `Core/Host/HostMess
 | `encounter-npcs` (id) | `encounter-npcs`: the fight's enemy NPCs, most damage taken first |
 | `update-encounter` (id, bosses) | `encounter-data` with the update's result |
 | `copy-trigger`, `import-trigger` (trigger) | `notice`. Handled on the UI thread (`ActTriggers`): ACT's XML on the clipboard, or `AddEditCustomTrigger` |
+| `export-data` (name, picks) | `notice`. The export is built on the worker thread (`EncounterExport`); the save dialog runs on the UI thread |
+| `import-data` | The open dialog runs on the UI thread, then `encounter-data` with a notice. The current data is first saved as `AugurACT.before-import.aug` next to it, and the answer is `revertable` |
+| `revert-import` | `encounter-data`: the data saved before the last import, put back without a new backup |
 | `add-effect-image` (requestId, data, asIcon) | `effect-image`: the image saved in the images folder, and for a screenshot the icon cut from it and the text read (`EffectImageReader`, on the worker thread) |
 | Any edit in `StoreEditSet` (today: `remove-add`, `remove-encounter`, `move-encounter`, `set-npc-flag`, `place-encounter`, `create-folder`, `rename-folder`, `move-folder`, `remove-folder`, `add-event-text`, `remove-event-text`, `blacklist-event-text`, `unblacklist-event-text`, `add-event-trigger`, `edit-event-trigger`, `remove-event-trigger`, `move-event-text`, `save-effect`, `remove-effect`, `move-effect`) | `encounter-data` with a notice, and `reanalyzing` when the edit changed the scan options; every encounter is then analyzed again. `add-event-trigger` and `edit-event-trigger` with `import: true` ("Save & Import") also add the saved trigger to ACT once saved, on the UI thread, and the one notice says both |
 

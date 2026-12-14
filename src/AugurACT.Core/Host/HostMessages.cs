@@ -31,6 +31,14 @@ namespace AugurACT.Core.Host
         // icon and text read. Answered with "effect-image".
         public const string AddEffectImage = "add-effect-image";
 
+        // Export the picked encounters to a .aug file the user chooses, or replace the encounters data with one
+        // (EncounterExport). Export answers with a "notice", import with "encounter-data".
+        public const string ExportData = "export-data";
+        public const string ImportData = "import-data";
+
+        // Puts back the encounters data saved before the last import. Answered with "encounter-data".
+        public const string RevertImport = "revert-import";
+
         // Requests that edit the encounters data are listed in StoreEditSet.
 
         public static string ToJson<T>(T message)
@@ -75,6 +83,13 @@ namespace AugurACT.Core.Host
         // For "update-encounter": the NPCs the user chose as the encounter's main NPCs.
         [DataMember(Name = "bosses")]
         public List<string>? Bosses { get; set; }
+
+        // For "export-data": the export's name, and the encounters picked, each in the place it was picked in.
+        [DataMember(Name = "name")]
+        public string? Name { get; set; }
+
+        [DataMember(Name = "picks")]
+        public List<ExportPick>? Picks { get; set; }
 
         // For "update-encounter": the folder to add it to instead of Unorganized, if any.
         [DataMember(Name = "folder")]
@@ -311,6 +326,10 @@ namespace AugurACT.Core.Host
         // again, and the page should ask for the one it shows.
         [DataMember(Name = "reanalyzing", Order = 8, EmitDefaultValue = false)]
         public bool Reanalyzing { get; set; }
+
+        // True after an import, which "revert-import" can undo.
+        [DataMember(Name = "revertable", Order = 10, EmitDefaultValue = false)]
+        public bool Revertable { get; set; }
 
         // The encounters data's folders, in the user's order (EncounterFolders).
         [DataMember(Name = "folders", Order = 9)]

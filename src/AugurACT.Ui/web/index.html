@@ -41,6 +41,10 @@
   </section>
 
   <section id="data-view" role="tabpanel" aria-labelledby="tab-data" hidden>
+    <div class="data-tools host-only" hidden>
+      <button type="button" id="data-export" title="Save chosen folders and encounters to a .aug file">Export…</button>
+      <span class="pop-wrap"><button type="button" id="data-import" title="Replace the encounters data with a .aug file">Import…</button></span>
+    </div>
     <div class="data-head">
       <input id="data-filter" type="search" placeholder="Filter by encounter or zone" aria-label="Filter encounters">
       <div id="data-create"></div>
@@ -65,6 +69,23 @@
           <select id="update-folder" aria-label="Folder to add it to"></select>
         </span>
         <button type="submit" value="save" id="update-save" class="primary" disabled title="Add it to Unorganized">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <form method="dialog">
+      <h2 id="export-title">Export encounters data</h2>
+      <label class="text-field"><span>Name</span>
+        <input id="export-name" type="text" spellcheck="false" autocomplete="off">
+      </label>
+      <p class="muted hint">Choose what to export. An encounter in several folders is exported only in the folders it’s checked in.</p>
+      <label class="export-all"><input type="checkbox" id="export-all"> <strong>Everything</strong></label>
+      <ul id="export-tree" class="export-tree"></ul>
+      <p id="export-count" class="muted" role="status"></p>
+      <div class="dialog-buttons">
+        <button type="submit" value="cancel" formnovalidate>Cancel</button>
+        <button type="submit" value="export" id="export-save" class="primary">Export…</button>
       </div>
     </form>
   </dialog>

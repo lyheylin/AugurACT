@@ -70,25 +70,42 @@ namespace AugurACT.Core.Mechanics
             }
         }
 
-        // Written to a temporary file first, so a crash mid-write can't lose what was already recorded.
+        // Sorted, then written safely (WriteFile).
         public void Save(string path)
         {
             Sort();
-            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
+            WriteFile(path, ToJson(this));
+        }
 
-            string text;
+        // The file format: indented JSON, slashes unescaped, ending in a newline.
+        internal static string ToJson<T>(T value)
+        {
             using (var stream = new MemoryStream())
             {
                 using (var writer = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
                 {
-                    new DataContractJsonSerializer(typeof(EncounterStore)).WriteObject(writer, this);
+                    new DataContractJsonSerializer(typeof(T)).WriteObject(writer, value);
                 }
 
-                text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\\/", "/") + "\n";
+                return Encoding.UTF8.GetString(stream.ToArray()).Replace("\\/", "/") + "\n";
+            }
+        }
+
+        internal static T FromJson<T>(string text)
+        {
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(text)))
+            {
+                return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+            }
+        }
+
+        // Written to a temporary file first, so a crash mid-write can't lose what was already there.
+        public static void WriteFile(string path, string text)
+        {
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
             }
 
             var temp = path + ".tmp";
