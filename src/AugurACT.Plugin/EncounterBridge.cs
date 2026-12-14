@@ -70,7 +70,8 @@ namespace AugurACT.Plugin
                 case HostMessages.UpdateEncounter when request.Id != null:
                     var updateId = request.Id;
                     var bosses = request.Bosses ?? new List<string>();
-                    Enqueue(() => UpdateEncounter(updateId, bosses), urgent: true);
+                    var folder = request.Folder;
+                    Enqueue(() => UpdateEncounter(updateId, bosses, folder), urgent: true);
                     break;
                 // On the UI thread: the clipboard and ACT's trigger list belong to it.
                 case HostMessages.CopyTrigger:
@@ -268,7 +269,7 @@ namespace AugurACT.Plugin
             post(HostMessages.ToJson(message));
         }
 
-        private void UpdateEncounter(string id, List<string> bosses)
+        private void UpdateEncounter(string id, List<string> bosses, string? folder)
         {
             var message = new EncounterDataMessage { UpdatedId = id, Path = storePath };
             try
@@ -287,10 +288,15 @@ namespace AugurACT.Plugin
                 {
                     var npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages).Select(n => n.Name);
                     var current = Store();
-                    message.Result = current.Update(encounter.ZoneName, bosses, npcs, summary.Barrages, DateTime.Now);
+                    message.Result = current.Update(encounter.ZoneName, bosses, npcs, summary.Barrages, DateTime.Now, folder);
                     current.Save(storePath);
                     setStatus(message.Result.IsNew ? $"Encounter added: {message.Result.Name}" : $"Fight added to {message.Result.Name}");
                 }
+            }
+            catch (ArgumentException ex)
+            {
+                // Like a folder deleted since the dialog opened.
+                message.Error = ex.Message;
             }
             catch (Exception ex)
             {

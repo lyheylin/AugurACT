@@ -103,15 +103,18 @@ namespace AugurACT.Core.Mechanics
             }
         }
 
-        // Records one ACT fight under the encounter its bosses and zone identify. Mechanic flags only ever turn
+        // Records one ACT fight under the encounter its bosses and zone identify. A new encounter goes in folder, or
+        // with none in Unorganized; one already recorded is also put in folder, staying where it was. Mechanic flags only ever turn
         // on: a fight without a barrage release doesn't clear what an earlier one showed.
         public EncounterUpdateResult Update(
             string? zone,
             IEnumerable<string> bosses,
             IEnumerable<string> adds,
             IEnumerable<BarrageCast> casts,
-            DateTime today)
+            DateTime today,
+            string? folder = null)
         {
+            var place = folder == null ? EncounterFolders.Unorganized : EncounterFolders.FolderName(this, folder);
             var bossNames = Clean(bosses);
             if (bossNames.Count == 0)
             {
@@ -125,11 +128,15 @@ namespace AugurACT.Core.Mechanics
             var day = today.ToString("yyyy-MM-dd");
 
             var encounter = Find(zone, bossNames);
-            var result = new EncounterUpdateResult { IsNew = encounter == null };
+            var result = new EncounterUpdateResult { IsNew = encounter == null, Folder = folder == null ? null : place };
             if (encounter == null)
             {
-                encounter = new EncounterRecord { Zone = ZoneName(zone), FirstRecorded = day, Places = { EncounterFolders.Unorganized } };
+                encounter = new EncounterRecord { Zone = ZoneName(zone), FirstRecorded = day, Places = { place } };
                 Encounters.Add(encounter);
+            }
+            else if (!encounter.Places.Contains(place))
+            {
+                encounter.Places.Add(place);
             }
 
             foreach (var name in bossNames)
@@ -309,5 +316,9 @@ namespace AugurACT.Core.Mechanics
         // Adds not recorded for this encounter before.
         [DataMember(Name = "addsAdded", Order = 4)]
         public int AddsAdded { get; set; }
+
+        // The folder it was added to, when one was chosen.
+        [DataMember(Name = "folder", Order = 5, EmitDefaultValue = false)]
+        public string? Folder { get; set; }
     }
 }

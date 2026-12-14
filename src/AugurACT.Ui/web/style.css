@@ -257,6 +257,10 @@ dialog p { margin: 0; }
 .choice-list .muted { font-size: 12px; font-variant-numeric: tabular-nums; }
 .preview { font-size: 12px; color: var(--muted); min-height: 1.4em; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.add-to { display: inline-flex; }
+.add-to button { border-radius: 4px 0 0 4px; }
+.add-to select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-left: 0; border-radius: 0 4px 4px 0; max-width: 220px;
+  background: var(--panel); color: var(--fg); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 button.primary:disabled { background: var(--panel); border-color: var(--rule); color: var(--muted); }

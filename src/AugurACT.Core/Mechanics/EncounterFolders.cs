@@ -159,7 +159,8 @@ namespace AugurACT.Core.Mechanics
         private static string PlaceName(EncounterStore store, string? place) =>
             string.IsNullOrEmpty(place) ? Unorganized : FolderName(store, place);
 
-        private static string FolderName(EncounterStore store, string? folder) =>
+        // A folder's name as stored, found ignoring case.
+        internal static string FolderName(EncounterStore store, string? folder) =>
             store.Folders.FirstOrDefault(f => string.Equals(f, folder?.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException($"There's no folder called {folder}.");
 

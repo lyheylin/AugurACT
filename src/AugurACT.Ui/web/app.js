@@ -395,6 +395,11 @@ function openUpdate(encounter) {
   $('update-npcs').replaceChildren();
   $('update-preview').textContent = '';
   $('update-save').disabled = true;
+  $('update-add-to').disabled = true;
+  // "Add to" a folder, beside the plain Add (which puts it in Unorganized), once there are folders.
+  const folderList = encounterData?.folders || [];
+  $('update-folder-row').hidden = !folderList.length;
+  $('update-folder').replaceChildren(...folderList.map((f) => new Option(f, f)));
   dialog.showModal();
   send({ type: 'encounter-npcs', id: encounter.id });
 }
@@ -448,6 +453,7 @@ function previewUpdate() {
   const bosses = chosenBosses();
   const all = $('update-npcs').querySelectorAll('input').length;
   $('update-save').disabled = bosses.length === 0;
+  $('update-add-to').disabled = bosses.length === 0;
   const preview = $('update-preview');
   if (!bosses.length) {
     preview.textContent = 'Choose at least one main NPC.';
@@ -473,7 +479,8 @@ function findRecord(zone, bosses) {
 dialog.querySelector('form').addEventListener('submit', (event) => {
   const encounter = pendingUpdate;
   pendingUpdate = null;
-  if (event.submitter?.value !== 'save' || !encounter) return;
+  const action = event.submitter?.value;
+  if ((action !== 'save' && action !== 'add-to') || !encounter) return;
   const bosses = chosenBosses();
   if (!bosses.length) {
     event.preventDefault();
@@ -486,7 +493,7 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
     button.textContent = 'Adding…';
   }
   encounter.adding = true;
-  send({ type: 'update-encounter', id: encounter.id, bosses });
+  send({ type: 'update-encounter', id: encounter.id, bosses, folder: action === 'add-to' ? $('update-folder').value : null });
 });
 
 // ---- small popovers: a question and its buttons beside the control that asked ----
@@ -994,8 +1001,8 @@ function onEncounterData(data) {
   const r = data.result;
   const adds = plural(r.adds, 'add');
   const text = r.isNew
-    ? `Encounter added: ${r.name} in ${r.zone} (${adds}).`
-    : `Fight added to ${r.name} in ${r.zone} (${adds}${r.addsAdded ? `, ${r.addsAdded} new` : ''}).`;
+    ? `Encounter added${r.folder ? ` to ${r.folder}` : ''}: ${r.name} in ${r.zone} (${adds}).`
+    : `Fight added to ${r.name} in ${r.zone} (${adds}${r.addsAdded ? `, ${r.addsAdded} new` : ''})${r.folder ? `; it's in ${r.folder} too` : ''}.`;
   toast(text);
   // The chosen bosses may not be ones the fight's row is matched by, which then still offers "Add +".
   notice(added && !recordOf(added) ? `${text} This fight's row can't tell it's recorded, so it still offers "Add +".` : text);

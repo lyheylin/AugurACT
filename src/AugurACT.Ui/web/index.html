@@ -60,7 +60,11 @@
       <p id="update-preview" class="preview"></p>
       <div class="dialog-buttons">
         <button type="submit" value="cancel" formnovalidate>Cancel</button>
-        <button type="submit" value="save" id="update-save" class="primary" disabled>Add</button>
+        <span id="update-folder-row" class="add-to" hidden>
+          <button type="submit" value="add-to" id="update-add-to" disabled title="Add it to the chosen folder instead of Unorganized">Add to</button>
+          <select id="update-folder" aria-label="Folder to add it to"></select>
+        </span>
+        <button type="submit" value="save" id="update-save" class="primary" disabled title="Add it to Unorganized">Add</button>
       </div>
     </form>
   </dialog>

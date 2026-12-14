@@ -124,6 +124,27 @@ public class EncounterFolderTests
     }
 
     [Fact]
+    public void AFightCanBeAddedStraightToAFolder()
+    {
+        var store = Recorded();
+        store.CreateFolder("Raids");
+
+        var added = store.Update("Velious", new[] { "Vulak" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1, "raids");
+        Assert.True(added.IsNew);
+        Assert.Equal("Raids", added.Folder);
+        Assert.Equal(new[] { "Raids" }, store.Encounters.Single(e => e.Name == "Vulak").Places);
+
+        // Already recorded: it's put in the folder too, and stays where it was.
+        var again = store.Update("Kunark", new[] { "Venril" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1, "Raids");
+        Assert.False(again.IsNew);
+        Assert.Equal(new[] { "", "Raids" }, store.Encounters.Single(e => e.Name == "Venril").Places);
+
+        // A folder that's gone changes nothing.
+        Assert.Throws<ArgumentException>(() => store.Update("Luclin", new[] { "Seru" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1, "Gone"));
+        Assert.Equal(1, store.Encounters.Single(e => e.Name == "Seru").Updates);
+    }
+
+    [Fact]
     public void FoldersAndPlacesSurviveSavingAndLoadingAndOldFilesStartUnorganized()
     {
         var path = Path.Combine(Path.GetTempPath(), "augur-folders-" + Guid.NewGuid().ToString("N") + ".json");

@@ -76,6 +76,10 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "bosses")]
         public List<string>? Bosses { get; set; }
 
+        // For "update-encounter": the folder to add it to instead of Unorganized, if any.
+        [DataMember(Name = "folder")]
+        public string? Folder { get; set; }
+
         // For "copy-trigger" and "import-trigger".
         [DataMember(Name = "trigger")]
         public EventTrigger? Trigger { get; set; }

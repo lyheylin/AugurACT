@@ -204,8 +204,8 @@ variable class or number, and each repeating group's interval and variation (`ST
 
 Separate from the catalog above, the plugin keeps the user's own record of encounters in
 `%APPDATA%\Advanced Combat Tracker\Config\AugurACT.encounters.json`. An encounter is added when the user clicks
-"Add +" on an ACT fight and confirms its main NPCs; a fight whose encounter is already recorded shows
-"View encounter →" instead.
+"Add +" on an ACT fight and confirms its main NPCs, with "Add" (to Unorganized) or, once there are folders,
+"Add to" a chosen folder; a fight whose encounter is already recorded shows "View encounter →" instead.
 
 - **An encounter is its zone plus its set of main NPCs** (bosses). Several can be chosen for bosses fought
   together. Recording another fight with the same zone and bosses adds to that encounter.
