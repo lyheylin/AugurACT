@@ -222,7 +222,10 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
 - **Zones are listed alphabetically; a zone's encounters in the user's order**, new ones last. On the Encounters
   data tab, the arrows at the end of an encounter's row move it up or down within its zone (not while
   filtering). The order is the same in every place; in a folder, the arrows move it past the next encounter of the
-  zone shown there.
+  zone shown there. Everything with arrows (encounters, folders, event texts, buffs and detrimentals) also has a
+  grab bar beside them to drag it to its place in its own list; let go anywhere else and it goes back. An
+  encounter dragged onto another folder (or Unorganized) moves there. A zone's head has a grab bar too, but zones
+  stay alphabetical: dragging one onto another folder moves all its encounters in that place there.
 - **Every other NPC in the fight is an add**, listed under the encounter. The red cross at the end of its row
   removes one; a later fight it shows up in records it again.
 - **Each NPC carries its own mechanic flags.** Today that is only `releasesBarrage`: yes once any recorded fight

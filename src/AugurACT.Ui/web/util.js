@@ -61,10 +61,15 @@ window.AugurUtil = (() => {
 
   // Small up / down arrows, stacked, for moving an entry of a list the user orders. move(offset) gets -1 or 1;
   // an arrow that would move past either end is disabled.
-  function orderButtons(index, count, move, what) {
+  // Up / down arrows that order a list by hand, one place at a time: move(offset). With drag, a grab bar before
+  // them drags the item to its place instead (dragToOrder); the arrows stay as the keyboard's way.
+  function orderButtons(index, count, move, what, drag = null) {
+    const controls = make('span', 'order-controls');
+    if (drag) controls.appendChild(dragHandle(index, move, what, drag));
     const box = make('span', 'order');
-    for (const [offset, glyph, label] of [[-1, '\u25B2', 'up'], [1, '\u25BC', 'down']]) {
-      const button = make('button', null, glyph);
+    // Triangles drawn in CSS, centred in their buttons (a text glyph sat off its button).
+    for (const [offset, label] of [[-1, 'up'], [1, 'down']]) {
+      const button = make('button', `order-${label}`);
       button.type = 'button';
       button.title = `Move ${what} ${label}`;
       button.setAttribute('aria-label', button.title);
@@ -75,7 +80,180 @@ window.AugurUtil = (() => {
       });
       box.appendChild(button);
     }
-    return box;
+    controls.appendChild(box);
+    return controls;
+  }
+
+  // ---- dragging to order ----
+  //
+  // drag: { units() -> the list's items in order, each an array of its elements (a row and the rows under it);
+  //         drops() -> other places it may be dropped, [{ el, drop() }] (optional) }.
+  // While dragging, the item follows the pointer, the others shift to make room and a highlighted slot shows where
+  // it will land. Over another drop place, that place is highlighted instead. Anywhere else the item turns
+  // faint, and letting go there (or Escape) puts it back. Only the item's own list is a place to reorder in.
+  function dragHandle(index, move, what, drag) {
+    const handle = make('span', 'drag-handle');
+    handle.title = `Drag to move ${what}`;
+    handle.setAttribute('aria-hidden', 'true'); // the arrows are the keyboard's way
+    handle.addEventListener('click', (event) => event.stopPropagation());
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dragToOrder(handle, event, index, move, drag);
+    });
+    return handle;
+  }
+
+  const pageY = (rect) => rect.top + window.scrollY;
+
+  // The page rectangle of an item: its visible elements, top to bottom.
+  function extent(els) {
+    const rects = els.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
+    if (!rects.length) return null;
+    return {
+      top: Math.min(...rects.map(pageY)),
+      bottom: Math.max(...rects.map((r) => r.bottom + window.scrollY)),
+      left: Math.min(...rects.map((r) => r.left)),
+      right: Math.max(...rects.map((r) => r.right)),
+    };
+  }
+
+  function dragToOrder(handle, start, index, move, drag) {
+    const units = drag.units();
+    const boxes = units.map(extent);
+    const me = boxes[index];
+    if (!me) return;
+    const height = me.bottom - me.top;
+    // The space between items (folders have margins; rows have none).
+    const gap = boxes.length > 1 ? Math.max(0, boxes[1].top - boxes[0].bottom) : 0;
+    const slot = height + gap;
+    const area = {
+      top: Math.min(...boxes.map((b) => b.top)) - 16,
+      bottom: Math.max(...boxes.map((b) => b.bottom)) + 16,
+      left: Math.min(...boxes.map((b) => b.left)) - 24,
+      right: Math.max(...boxes.map((b) => b.right)) + 24,
+    };
+    const startY = start.pageY;
+    const drops = drag.drops?.() || [];
+    const mine = units[index];
+    const marker = make('div', 'drag-slot');
+    document.body.appendChild(marker);
+    document.body.classList.add('dragging-now');
+    for (const el of mine) el.classList.add('drag-item');
+    // The others glide aside; the dragged one follows the pointer without delay.
+    units.forEach((unit, i) => { if (i !== index) for (const el of unit) el.classList.add('drag-shifting'); });
+    let to = index;
+    let dropTarget = null;
+    let lastEvent = start;
+    let scroller = 0;
+
+    const shift = (els, y) => { for (const el of els) el.style.transform = y ? `translateY(${y}px)` : ''; };
+
+    function update(event) {
+      lastEvent = event;
+      const dy = event.pageY - startY;
+      shift(mine, dy);
+      const x = event.clientX;
+      const y = event.pageY;
+      const inside = y >= area.top && y <= area.bottom && x >= area.left && x <= area.right;
+      dropTarget = inside ? null : drops.find((d) => {
+        const r = d.el.getBoundingClientRect();
+        return x >= r.left && x <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+      }) || null;
+      for (const d of drops) d.el.classList.toggle('drop-target', d === dropTarget);
+      for (const el of mine) el.classList.toggle('drag-out', !inside && !dropTarget);
+      if (!inside) {
+        to = index;
+        units.forEach((unit, i) => { if (i !== index) shift(unit, 0); });
+        marker.hidden = true;
+        return;
+      }
+      // Where the pointer is among the others' middles: a tall item (an open folder) held by its head can still
+      // go first.
+      to = boxes.filter((b, i) => i !== index && (b.top + b.bottom) / 2 < y).length;
+      units.forEach((unit, i) => {
+        if (i === index) return;
+        shift(unit, i > index && i <= to ? -slot : i < index && i >= to ? slot : 0);
+      });
+      const landing = to === index ? me.top : to > index ? boxes[to].bottom - height : boxes[to].top;
+      // Alone in its list (a zone), there's no place to show: it can only go to another drop place.
+      if (units.length < 2) {
+        marker.hidden = true;
+        return;
+      }
+      Object.assign(marker.style, {
+        top: `${landing}px`,
+        left: `${me.left + window.scrollX}px`,
+        width: `${me.right - me.left}px`,
+        height: `${height}px`,
+      });
+      marker.hidden = false;
+    }
+
+    // Scrolls when the pointer is near the window's top or bottom, so long lists can be crossed.
+    function autoScroll() {
+      const edge = 40;
+      const y = lastEvent.clientY;
+      const speed = y < edge ? -(edge - y) / 2 : y > window.innerHeight - edge ? (y - window.innerHeight + edge) / 2 : 0;
+      if (speed) {
+        window.scrollBy(0, speed);
+        update({ pageY: lastEvent.clientY + window.scrollY, clientX: lastEvent.clientX, clientY: lastEvent.clientY });
+      }
+      scroller = requestAnimationFrame(autoScroll);
+    }
+    scroller = requestAnimationFrame(autoScroll);
+
+    function finish(commit) {
+      cancelAnimationFrame(scroller);
+      handle.removeEventListener('pointermove', update);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onCancel);
+      document.removeEventListener('keydown', onKey, true);
+      marker.remove();
+      document.body.classList.remove('dragging-now');
+      for (const d of drops) d.el.classList.remove('drop-target');
+      const done = () => {
+        for (const unit of units) {
+          for (const el of unit) {
+            el.classList.remove('drag-item', 'drag-out', 'drag-shifting');
+            el.style.transform = '';
+          }
+        }
+      };
+      if (commit && dropTarget) {
+        done();
+        dropTarget.drop();
+      } else if (commit && to !== index) {
+        // Shown in its new place until the list is drawn again from the saved data.
+        const landing = to > index ? boxes[to].bottom - height : boxes[to].top;
+        for (const el of mine) el.classList.remove('drag-out');
+        shift(mine, landing - me.top);
+        move(to - index);
+        setTimeout(done, 3000);
+      } else {
+        // Back where it was.
+        for (const el of mine) el.classList.add('drag-shifting');
+        shift(mine, 0);
+        units.forEach((unit) => shift(unit, 0));
+        setTimeout(done, 200);
+      }
+    }
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      handle.releasePointerCapture?.(start.pointerId);
+      finish(false);
+    };
+
+    handle.setPointerCapture?.(start.pointerId);
+    handle.addEventListener('pointermove', update);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onCancel);
+    document.addEventListener('keydown', onKey, true);
   }
 
   // Every remove on the page is a small red cross at the very end of its row (removeCell). title says what it
@@ -116,5 +294,5 @@ window.AugurUtil = (() => {
       .map((m) => m.record);
   }
 
-  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, removeCell, matchRecords };
+  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, dragHandle, removeCell, matchRecords };
 })();

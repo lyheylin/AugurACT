@@ -10,7 +10,7 @@
 //
 // Log text holds player names and chat, so everything from it is written with textContent.
 
-const { make, damage, plural, removeCell, orderButtons } = window.AugurUtil;
+const { make, damage, plural, removeCell, orderButtons, dragHandle } = window.AugurUtil;
 const mechanics = window.AugurTimeline.mechanics;
 const host = window.chrome?.webview;
 const encounters = new Map(); // id -> encounter
@@ -706,6 +706,7 @@ function renderData() {
   } else if (unorganized.length) {
     const { block, body } = section('data-folder unorganized', `f|${UNORGANIZED}`,
       [make('span', 'folder-name', 'Unorganized'), make('span', 'muted', ` · ${plural(unorganized.length, 'encounter')}`)]);
+    block.dataset.place = UNORGANIZED;
     body.append(...zoneBlocks(UNORGANIZED, unorganized, ordered, placeable));
     zonesHost.appendChild(block);
   }
@@ -759,7 +760,9 @@ function folderBlock(folder, index, count, records, ordered, placeable) {
       renaming = folder;
       renderData();
     }, 'Rename this folder');
-    const order = orderButtons(index, count, (offset) => send({ type: 'move-folder', folder, offset }), 'this folder');
+    const order = orderButtons(index, count, (offset) => send({ type: 'move-folder', folder, offset }), 'this folder', {
+      units: () => [...$('data-zones').querySelectorAll(':scope > .data-folder:not(.unorganized)')].map((b) => [b]),
+    });
     const removeWrap = make('span', 'remove-wrap');
     const remove = button('×', 'remove-x', () => ask(removeWrap, remove,
       `Delete the folder ${folder}? Encounters only in it go to Unorganized.`,
@@ -771,6 +774,7 @@ function folderBlock(folder, index, count, records, ordered, placeable) {
   }
   const { block, head, body } = section('data-folder', `f|${folder}`,
     [name, make('span', 'muted', ` · ${plural(records.length, 'encounter')}`)], actions);
+  block.dataset.place = folder;
   if (renaming === folder) head.replaceChildren(renameForm(folder));
   if (!records.length) {
     body.appendChild(make('p', 'muted hint', placeable
@@ -822,21 +826,33 @@ function zoneBlocks(place, records, ordered, placeable) {
   const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated'],
     ...(host ? [[''], [''], ['']] : [])];
   return [...zones.values()].map(({ zone, list }) => {
+    // Zones stay alphabetical: dragging one (all its encounters here) only moves it to another folder.
+    const actions = [];
+    if (placeable) {
+      actions.push(dragHandle(0, () => {}, `${zone}'s encounters to another folder`, {
+        units: () => [[block]],
+        drops: () => [...$('data-zones').querySelectorAll('.data-folder')]
+          .filter((b) => b.dataset.place !== place)
+          .map((b) => ({ el: b, drop: () => send({ type: 'place-encounter', zone, from: place, to: b.dataset.place, copy: false }) })),
+      }));
+      actions.push(placeButton(place, zone, null));
+    }
     const { block, body } = section('data-zone', `z|${place}|${zone.toLowerCase()}`,
-      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`)],
-      placeable ? [placeButton(place, zone, null)] : []);
+      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`)], actions);
     const table = make('table', 'data-table');
     const head = table.createTHead().insertRow();
     for (const [text, cls] of headers) head.appendChild(make('th', cls, text));
     const tbody = table.createTBody();
-    list.forEach((record, index) => recordRow(tbody, record, place, index, list.length, headers.length, ordered, placeable));
+    const units = []; // each encounter's row and its detail row, for dragging
+    list.forEach((record, index) => units.push(recordRow(tbody, record, place, index, list.length, headers.length, ordered, placeable, units)));
     body.appendChild(table);
     return block;
   });
 }
 
 // One encounter's row in place, and the row under it with its details (shown when expanded).
-function recordRow(body, record, place, index, count, columns, ordered, placeable) {
+// Returns its rows. units is its zone's rows in this place, for dragging it among them (or onto a folder).
+function recordRow(body, record, place, index, count, columns, ordered, placeable, units) {
   const key = `${place}|${recordKey(record)}`;
   const row = body.insertRow();
   if (!recordRows.has(recordKey(record))) recordRows.set(recordKey(record), row);
@@ -863,7 +879,13 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
     order.className = 'order-cell';
     if (ordered) {
       order.appendChild(orderButtons(index, count,
-        (offset) => send({ type: 'move-encounter', zone: record.zone, name: record.name, offset, place }), 'this encounter'));
+        (offset) => send({ type: 'move-encounter', zone: record.zone, name: record.name, offset, place }), 'this encounter', {
+          units: () => units,
+          // Dropped on another folder (or Unorganized), it moves there.
+          drops: () => [...$('data-zones').querySelectorAll('.data-folder')]
+            .filter((b) => b.dataset.place !== place)
+            .map((b) => ({ el: b, drop: () => send({ type: 'place-encounter', zone: record.zone, name: record.name, from: place, to: b.dataset.place, copy: false }) })),
+        }));
     }
     const removeAt = removeCell(row, `Remove ${record.name}`, () => {
       const cross = removeAt.querySelector('button');
@@ -904,6 +926,7 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
   };
   setOpen(openRecords.has(key));
   row.addEventListener('click', () => setOpen(detail.hidden));
+  const rows = [row, detail];
   row.addEventListener('keydown', (event) => {
     if (event.target !== row) return; // the buttons' own keys
     if (event.key === 'Enter' || event.key === ' ') {
@@ -911,6 +934,7 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
       setOpen(detail.hidden);
     }
   });
+  return rows;
 }
 
 // remove(npc), when given, puts a remove cross at the end of each row. Inside ACT, the flags can be changed.
