@@ -29,19 +29,22 @@ namespace AugurACT.Core.Mechanics
             new StoreEdit<EncounterRequest>("remove-encounter", (r, store, today) =>
             {
                 var encounter = store.FindByName(r.Zone, r.Name) ?? throw new ArgumentException("That encounter isn't in the encounters data.");
-                if (r.Place != null && !store.RemoveFrom(r.Zone, r.Name, r.Place))
+                if (r.Place == null)
+                {
+                    store.Encounters.Remove(encounter);
+                }
+                else if (!store.RemoveFrom(r.Zone, r.Name, r.Place))
                 {
                     return new StoreEditResult($"{encounter.Name} removed from {EncounterFolders.Describe(r.Place)}.");
                 }
 
-                store.Encounters.Remove(encounter);
                 return new StoreEditResult($"{encounter.Name} removed from the encounters data.");
             }),
             // Moves or copies an encounter, or with no name a zone's encounters, from one place to another.
             new StoreEdit<EncounterRequest>("place-encounter", (r, store, today) =>
             {
                 var placed = store.Place(r.Zone, r.Name, r.From, r.To, r.Copy);
-                var what = r.Name != null ? placed[0].Name : $"{placed.Count} {(placed.Count == 1 ? "encounter" : "encounters")} of {placed[0].Zone}";
+                var what = r.Name != null ? placed[0].Name : $"{Words.Count(placed.Count, "encounter")} of {placed[0].Zone}";
                 return new StoreEditResult($"{what} {(r.Copy ? "copied" : "moved")} to {EncounterFolders.Describe(r.To ?? "")}.");
             }),
             new StoreEdit<FolderRequest>("create-folder", (r, store, today) =>
@@ -65,7 +68,7 @@ namespace AugurACT.Core.Mechanics
                 var moved = store.RemoveFolder(r.Folder);
                 return new StoreEditResult(moved == 0
                     ? $"Folder {r.Folder} removed."
-                    : $"Folder {r.Folder} removed; {moved} {(moved == 1 ? "encounter" : "encounters")} only in it went to Unorganized.");
+                    : $"Folder {r.Folder} removed; {Words.Count(moved, "encounter")} only in it went to Unorganized.");
             }),
             // A mechanic's yes/no on one of the encounter's NPCs, set by hand. A later fight can still turn it on.
             new StoreEdit<EncounterRequest>("set-npc-flag", (r, store, today) =>

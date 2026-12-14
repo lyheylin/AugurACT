@@ -45,37 +45,9 @@ namespace AugurACT.Core.Mechanics
         // file's bytes, or null when it's missing.
         public static EncounterExport Create(EncounterStore store, IEnumerable<ExportPick>? picks, string? name, DateTime today, Func<string, byte[]?> readImage)
         {
-            var places = new Dictionary<EncounterRecord, List<string>>();
-            if (picks == null)
-            {
-                foreach (var record in store.Encounters)
-                {
-                    places[record] = record.Places.ToList();
-                }
-            }
-            else
-            {
-                foreach (var pick in picks)
-                {
-                    var record = store.FindByName(pick.Zone, pick.Name);
-                    var place = pick.Place ?? EncounterFolders.Unorganized;
-                    if (record == null || !record.Places.Contains(place))
-                    {
-                        continue;
-                    }
-
-                    if (!places.TryGetValue(record, out var list))
-                    {
-                        places[record] = list = new List<string>();
-                    }
-
-                    if (!list.Contains(place))
-                    {
-                        list.Add(place);
-                    }
-                }
-            }
-
+            var places = picks == null
+                ? store.Encounters.ToDictionary(r => r, r => r.Places.ToList())
+                : Picked(store.Encounters, picks);
             if (places.Count == 0 && picks != null)
             {
                 throw new ArgumentException("Choose at least one encounter to export.");
@@ -177,29 +149,7 @@ namespace AugurACT.Core.Mechanics
         // export's, keeping the places it was in as well. Load the saved result again to tidy it.
         public MergeResult MergeInto(EncounterStore store, IEnumerable<ExportPick> picks, Func<byte[], string> saveImage)
         {
-            var places = new Dictionary<EncounterRecord, List<string>>();
-            foreach (var pick in picks)
-            {
-                var place = pick.Place ?? EncounterFolders.Unorganized;
-                var record = Encounters.FirstOrDefault(e => EncounterFolders.SameZone(e.Zone, pick.Zone)
-                    && string.Equals(e.Name, pick.Name?.Trim(), StringComparison.OrdinalIgnoreCase)
-                    && e.Places.Contains(place));
-                if (record == null)
-                {
-                    continue;
-                }
-
-                if (!places.TryGetValue(record, out var list))
-                {
-                    places[record] = list = new List<string>();
-                }
-
-                if (!list.Contains(place))
-                {
-                    list.Add(place);
-                }
-            }
-
+            var places = Picked(Encounters, picks);
             if (places.Count == 0)
             {
                 throw new ArgumentException("Choose at least one encounter to add.");
@@ -246,6 +196,35 @@ namespace AugurACT.Core.Mechanics
             }
 
             return result;
+        }
+
+        // The records picked (by zone and name, ignoring case), each with the places it was picked in that it is in.
+        private static Dictionary<EncounterRecord, List<string>> Picked(List<EncounterRecord> records, IEnumerable<ExportPick> picks)
+        {
+            var places = new Dictionary<EncounterRecord, List<string>>();
+            foreach (var pick in picks)
+            {
+                var place = pick.Place ?? EncounterFolders.Unorganized;
+                var record = records.FirstOrDefault(e => EncounterFolders.SameZone(e.Zone, pick.Zone)
+                    && string.Equals(e.Name, pick.Name?.Trim(), StringComparison.OrdinalIgnoreCase)
+                    && e.Places.Contains(place));
+                if (record == null)
+                {
+                    continue;
+                }
+
+                if (!places.TryGetValue(record, out var list))
+                {
+                    places[record] = list = new List<string>();
+                }
+
+                if (!list.Contains(place))
+                {
+                    list.Add(place);
+                }
+            }
+
+            return places;
         }
 
         // Stores the images these records use (from this export) and points the records at the names they're

@@ -121,8 +121,8 @@ namespace AugurACT.Core.Mechanics
         }
 
         // Records one ACT fight under the encounter its bosses and zone identify. A new encounter goes in folder, or
-        // with none in Unorganized; one already recorded is also put in folder, staying where it was. Mechanic flags only ever turn
-        // on: a fight without a barrage release doesn't clear what an earlier one showed.
+        // with none in Unorganized; one already recorded is also put in folder, staying where it was. Mechanic flags
+        // only ever turn on: a fight without a barrage release doesn't clear what an earlier one showed.
         public EncounterUpdateResult Update(
             string? zone,
             IEnumerable<string> bosses,

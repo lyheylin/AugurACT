@@ -830,28 +830,37 @@ function renameForm(folder) {
   return form;
 }
 
-// The zones of the records shown in place, in the data's order: zones alphabetically, each zone's encounters in
-// the user's order. Zones match ignoring case, as in EncounterStore.
-function zoneBlocks(place, records, ordered, placeable) {
+// Records grouped by zone, in their order: [{ zone, list }]. Zones match ignoring case, as in EncounterStore.
+function byZone(records) {
   const zones = new Map(); // lower-case zone -> { zone, list }
   for (const record of records) {
-    const zoneKey = record.zone.toLowerCase();
-    if (!zones.has(zoneKey)) zones.set(zoneKey, { zone: record.zone, list: [] });
-    zones.get(zoneKey).list.push(record);
+    const key = record.zone.toLowerCase();
+    if (!zones.has(key)) zones.set(key, { zone: record.zone, list: [] });
+    zones.get(key).list.push(record);
   }
+  return [...zones.values()];
+}
 
+// The folders (and Unorganized) other than place, as places to drop on: dropped there, run(place) moves it.
+function folderDrops(place, run) {
+  return [...$('data-zones').querySelectorAll('.data-folder')]
+    .filter((b) => b.dataset.place !== place)
+    .map((b) => ({ el: b, drop: () => run(b.dataset.place) }));
+}
+
+// The zones of the records shown in place, in the data's order: zones alphabetically, each zone's encounters in
+// the user's order.
+function zoneBlocks(place, records, ordered, placeable) {
   // Inside ACT, each row ends in its Move / Copy, order arrows and remove cross, as event text rows do.
   const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated'],
     ...(host ? [[''], [''], ['']] : [])];
-  return [...zones.values()].map(({ zone, list }) => {
+  return byZone(records).map(({ zone, list }) => {
     // Zones stay alphabetical: dragging one (all its encounters here) only moves it to another folder.
     const actions = [];
     if (placeable) {
       actions.push(dragHandle(0, () => {}, `${zone}'s encounters to another folder`, {
         units: () => [[block]],
-        drops: () => [...$('data-zones').querySelectorAll('.data-folder')]
-          .filter((b) => b.dataset.place !== place)
-          .map((b) => ({ el: b, drop: () => send({ type: 'place-encounter', zone, from: place, to: b.dataset.place, copy: false }) })),
+        drops: () => folderDrops(place, (to) => send({ type: 'place-encounter', zone, from: place, to, copy: false })),
       }));
       actions.push(placeButton(place, zone, null));
     }
@@ -900,9 +909,7 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
         (offset) => send({ type: 'move-encounter', zone: record.zone, name: record.name, offset, place }), 'this encounter', {
           units: () => units,
           // Dropped on another folder (or Unorganized), it moves there.
-          drops: () => [...$('data-zones').querySelectorAll('.data-folder')]
-            .filter((b) => b.dataset.place !== place)
-            .map((b) => ({ el: b, drop: () => send({ type: 'place-encounter', zone: record.zone, name: record.name, from: place, to: b.dataset.place, copy: false }) })),
+          drops: () => folderDrops(place, (to) => send({ type: 'place-encounter', zone: record.zone, name: record.name, from: place, to, copy: false })),
         }));
     }
     const removeAt = removeCell(row, `Remove ${record.name}`, () => {
@@ -1074,14 +1081,8 @@ function pickTree(tree, allBox, records, folderList, checked, onChange) {
     if (!inPlace.length) continue;
     const folder = line('export-folder', `${placeName(place)} · ${plural(inPlace.length, 'encounter')}`);
     const zones = make('ul');
-    const byZone = new Map();
-    for (const record of inPlace) {
-      const key = record.zone.toLowerCase();
-      if (!byZone.has(key)) byZone.set(key, []);
-      byZone.get(key).push(record);
-    }
-    for (const list of byZone.values()) {
-      const zone = line('export-zone', list[0].zone);
+    for (const { zone: zoneName, list } of byZone(inPlace)) {
+      const zone = line('export-zone', zoneName);
       const items = make('ul');
       for (const record of list) {
         const leaf = line('export-encounter', record.name, { place, zone: record.zone, name: record.name });
@@ -1218,17 +1219,11 @@ function showPickStep(confirming) {
   $('pick-add').textContent = confirming ? 'Replace and add' : 'Add';
   if (confirming) {
     // By zone, each zone's encounters under it.
-    const zones = new Map();
-    for (const record of pickReplaced()) {
-      const key = record.zone.toLowerCase();
-      if (!zones.has(key)) zones.set(key, { zone: record.zone, names: [] });
-      zones.get(key).names.push(record.name);
-    }
-    $('pick-replaced').replaceChildren(...[...zones.values()].map(({ zone, names }) => {
+    $('pick-replaced').replaceChildren(...byZone(pickReplaced()).map(({ zone, list }) => {
       const li = make('li', 'pick-zone', zone);
-      const list = make('ul');
-      list.append(...names.map((name) => make('li', null, name)));
-      li.appendChild(list);
+      const names = make('ul');
+      names.append(...list.map((record) => make('li', null, record.name)));
+      li.appendChild(names);
       return li;
     }));
     $('pick-add').focus();

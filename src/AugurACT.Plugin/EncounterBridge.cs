@@ -420,9 +420,10 @@ namespace AugurACT.Plugin
                 export = EncounterExport.Create(Store(), picks, name, DateTime.Now, ReadImage);
                 json = export.ToJson();
             }
-            catch (ArgumentException ex)
+            catch (Exception ex)
             {
-                post(HostMessages.ToJson(new NoticeMessage { Text = ex.Message, Error = true }));
+                // Like an image file that can't be read.
+                post(HostMessages.ToJson(new NoticeMessage { Text = ex is ArgumentException ? ex.Message : "Exporting failed: " + ex.Message, Error = true }));
                 return;
             }
 
@@ -448,7 +449,7 @@ namespace AugurACT.Plugin
                         var count = export.Encounters.Count;
                         post(HostMessages.ToJson(new NoticeMessage
                         {
-                            Text = $"Exported {count} {(count == 1 ? "encounter" : "encounters")} to {dialog.FileName}.",
+                            Text = $"Exported {Words.Count(count, "encounter")} to {dialog.FileName}.",
                         }));
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -525,109 +526,83 @@ namespace AugurACT.Plugin
 
         // Adds the picked encounters of the file "Import from" opened, after saving the current data as for an
         // import, so "revert" undoes it too.
-        private void MergeImport(string? token, List<ExportPick> picks)
+        private void MergeImport(string? token, List<ExportPick> picks) => ChangeData("Adding the encounters failed", message =>
         {
-            var message = new EncounterDataMessage { Path = storePath };
-            try
+            if (token == null || token != pendingToken || pendingText == null)
             {
-                if (token == null || token != pendingToken || pendingText == null)
-                {
-                    throw new ArgumentException("Choose the file again: the one picked from is no longer open.");
-                }
-
-                var export = EncounterExport.Parse(pendingText);
-                var current = Store();
-                var backup = EncounterExport.Create(current, null, "Before import " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"), DateTime.Now, ReadImage).ToJson();
-                var result = export.MergeInto(current, picks, images.Save);
-                EncounterStore.WriteFile(BackupPath, backup);
-                current.Save(storePath);
-                store = null;
-                Store();
-                pendingToken = pendingText = null;
-
-                var parts = new List<string>();
-                if (result.Added.Count > 0)
-                {
-                    parts.Add($"{result.Added.Count} added");
-                }
-
-                if (result.Replaced.Count > 0)
-                {
-                    parts.Add($"{result.Replaced.Count} replaced");
-                }
-
-                if (result.FoldersCreated > 0)
-                {
-                    parts.Add($"{result.FoldersCreated} new {(result.FoldersCreated == 1 ? "folder" : "folders")}");
-                }
-
-                message.Notice = $"Encounters from {export.Name}: {string.Join(", ", parts)}. The data before it is saved in {BackupPath}.";
-                message.Revertable = true;
-                setStatus("Encounters imported");
-            }
-            catch (ArgumentException ex)
-            {
-                message.Error = ex.Message;
-            }
-            catch (Exception ex)
-            {
-                store = null; // drop anything half-merged; the file on disk is unchanged
-                message.Error = "Adding the encounters failed: " + ex.Message;
-                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: import from failed");
+                throw new ArgumentException("Choose the file again: the one picked from is no longer open.");
             }
 
-            message.With(Store());
-            post(HostMessages.ToJson(message));
-        }
+            var export = EncounterExport.Parse(pendingText);
+            var current = Store();
+            var backup = Backup(current);
+            var result = export.MergeInto(current, picks, images.Save);
+            EncounterStore.WriteFile(BackupPath, backup);
+            current.Save(storePath);
+            store = null;
+            pendingToken = pendingText = null;
+
+            var parts = new List<string>();
+            if (result.Added.Count > 0)
+            {
+                parts.Add($"{result.Added.Count} added");
+            }
+
+            if (result.Replaced.Count > 0)
+            {
+                parts.Add($"{result.Replaced.Count} replaced");
+            }
+
+            if (result.FoldersCreated > 0)
+            {
+                parts.Add($"{Words.Count(result.FoldersCreated, "new folder")}");
+            }
+
+            message.Notice = $"Encounters from {export.Name}: {string.Join(", ", parts)}. The data before it is saved in {BackupPath}.";
+            message.Revertable = true;
+            setStatus("Encounters imported");
+        });
 
         // All of the encounters data as it was before the last import, with its images.
         private string BackupPath => Path.Combine(Path.GetDirectoryName(storePath) ?? "", "AugurACT.before-import" + EncounterExport.Extension);
 
-        // Replaces the encounters data with the export's, after saving all of the current data (with its images)
-        // as an export (BackupPath), which "Revert import" or importing that file brings back.
-        private void Import(string path, string text)
-        {
-            var message = new EncounterDataMessage { Path = storePath };
-            try
-            {
-                var export = EncounterExport.Parse(text);
-                var current = Store();
-                EncounterStore.WriteFile(BackupPath,
-                    EncounterExport.Create(current, null, "Before import " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"), DateTime.Now, ReadImage).ToJson());
-                var count = Replace(export, current);
-                message.Notice = $"Imported {export.Name ?? Path.GetFileName(path)}: {count}. "
-                    + $"The data it replaced is saved in {BackupPath}.";
-                message.Revertable = true;
-                setStatus("Encounters data imported");
-            }
-            catch (ArgumentException ex)
-            {
-                message.Error = ex.Message;
-            }
-            catch (Exception ex)
-            {
-                message.Error = "Importing failed: " + ex.Message;
-                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: import failed");
-            }
+        // All of current as an export, for BackupPath.
+        private string Backup(EncounterStore current) =>
+            EncounterExport.Create(current, null, "Before import " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"), DateTime.Now, ReadImage).ToJson();
 
-            message.With(Store());
-            post(HostMessages.ToJson(message));
-        }
+        // Replaces the encounters data with the export's, after saving all of the current data (with its images)
+        // as an export (BackupPath), which "revert" or importing that file brings back.
+        private void Import(string path, string text) => ChangeData("Importing failed", message =>
+        {
+            var export = EncounterExport.Parse(text);
+            var current = Store();
+            EncounterStore.WriteFile(BackupPath, Backup(current));
+            message.Notice = $"Imported {export.Name ?? Path.GetFileName(path)}: {Replace(export, current)}. The data it replaced is saved in {BackupPath}.";
+            message.Revertable = true;
+            setStatus("Encounters data imported");
+        });
 
         // Puts back what was saved before the last import, without saving the imported data in its place.
-        private void RevertImport()
+        private void RevertImport() => ChangeData("Reverting the import failed", message =>
+        {
+            if (!File.Exists(BackupPath))
+            {
+                throw new ArgumentException("There's no import to revert: " + BackupPath + " isn't there.");
+            }
+
+            message.Notice = $"Import reverted: the encounters data is back as it was before it ({Replace(EncounterExport.Parse(File.ReadAllText(BackupPath)), Store())}).";
+            setStatus("Import reverted");
+        });
+
+        // Runs a change that replaces or adds to the encounters data, and answers with the data. An ArgumentException
+        // is a message for the user; anything else is logged, and the data is read again from the file, which a
+        // failed change leaves as it was.
+        private void ChangeData(string failed, Action<EncounterDataMessage> change)
         {
             var message = new EncounterDataMessage { Path = storePath };
             try
             {
-                if (!File.Exists(BackupPath))
-                {
-                    throw new ArgumentException("There's no import to revert: " + BackupPath + " isn't there.");
-                }
-
-                var count = Replace(EncounterExport.Parse(File.ReadAllText(BackupPath)), Store());
-                message.Notice = $"Import reverted: the encounters data is back as it was before it ({count}).";
-                setStatus("Import reverted");
+                change(message);
             }
             catch (ArgumentException ex)
             {
@@ -635,8 +610,9 @@ namespace AugurACT.Plugin
             }
             catch (Exception ex)
             {
-                message.Error = "Reverting the import failed: " + ex.Message;
-                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: revert import failed");
+                store = null;
+                message.Error = failed + ": " + ex.Message;
+                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: " + failed);
             }
 
             message.With(Store());
@@ -649,9 +625,8 @@ namespace AugurACT.Plugin
             export.ToStore(current, images.Save).Save(storePath);
             store = null;
             var loaded = Store();
-            var count = loaded.Encounters.Count;
-            return $"{count} {(count == 1 ? "encounter" : "encounters")}"
-                + (loaded.Folders.Count > 0 ? $" in {loaded.Folders.Count} {(loaded.Folders.Count == 1 ? "folder" : "folders")}" : "");
+            return Words.Count(loaded.Encounters.Count, "encounter")
+                + (loaded.Folders.Count > 0 ? $" in {Words.Count(loaded.Folders.Count, "folder")}" : "");
         }
 
         private byte[]? ReadImage(string name)
