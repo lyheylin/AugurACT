@@ -111,6 +111,45 @@ public class EncounterExportTests
         Assert.Throws<ArgumentException>(() => EncounterExport.Create(store, Array.Empty<ExportPick>(), "x", Day1, Read));
     }
 
+    [Fact]
+    public void ImportFromAddsThePickedEncountersMakesFoldersAndReplacesOnesItHas()
+    {
+        // The export: Venril (Raids and Unorganized), Trakanon (Raids), Seru (Unorganized), all with this export's look.
+        var source = Recorded();
+        source.Encounters.Single(e => e.Name == "Venril").Adds.Add(new NpcRecord { Name = "A new drake" });
+        var export = EncounterExport.Parse(EncounterExport.Create(source, null, "Shared", Day1, Read).ToJson());
+
+        // Mine: Venril in Unorganized and a folder "raids", and Vox, which the export doesn't have.
+        var mine = new EncounterStore();
+        mine.Update("Kunark", new[] { "Venril" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+        mine.Update("Velious", new[] { "Vox" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+        mine.CreateFolder("raids");
+        mine.Place("Kunark", "Venril", "", "raids", copy: true);
+        mine.CreateFolder("Mine");
+        mine.Place("Kunark", "Venril", "", "Mine", copy: false);
+
+        var result = export.MergeInto(mine, new[] { Pick("Raids", "Kunark", "Venril"), Pick("Raids", "kunark", "trakanon") }, _ => "saved.png");
+
+        Assert.Equal(new[] { "Trakanon" }, result.Added);
+        Assert.Equal(new[] { "Venril" }, result.Replaced);
+        Assert.Equal(0, result.FoldersCreated); // "Raids" is my "raids"
+        Assert.Equal(new[] { "raids", "Mine" }, mine.Folders);
+        var venril = mine.Encounters.Single(e => e.Name == "Venril");
+        Assert.Equal(2, venril.Adds.Count); // the export's version
+        Assert.Equal("saved.png", venril.Effects.Single().Icon);
+        Assert.Equal(new[] { "raids", "Mine" }, venril.Places); // where it was, and where it was picked
+        Assert.Equal(new[] { "raids" }, mine.Encounters.Single(e => e.Name == "Trakanon").Places);
+        Assert.Contains(mine.Encounters, e => e.Name == "Vox"); // untouched
+        Assert.DoesNotContain(mine.Encounters, e => e.Name == "Seru"); // not picked
+
+        // A folder I don't have is made.
+        var other = new EncounterStore();
+        Assert.Equal(1, export.MergeInto(other, new[] { Pick("Raids", "Kunark", "Trakanon") }, _ => "").FoldersCreated);
+        Assert.Equal(new[] { "Raids" }, other.Folders);
+
+        Assert.Throws<ArgumentException>(() => export.MergeInto(other, new[] { Pick("Nowhere", "Kunark", "Venril") }, _ => ""));
+    }
+
     [Theory]
     [InlineData("""{"encounters":[]}""", "isn't an AugurACT export")]
     [InlineData("not json", "couldn't be read")]

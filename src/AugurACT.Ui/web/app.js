@@ -1035,40 +1035,44 @@ $('data-filter').addEventListener('input', renderData);
 
 // ---- export and import (.aug files; EncounterExport in Core) ----
 
-const exportDialog = $('export-dialog');
-let exportBoxes = []; // the tree's checkboxes: { box, leaves (for a group) or pick (for an encounter) }
+// A tree of checkboxes to pick encounters with: folders (and Unorganized), their zones, then the encounters. An
+// encounter in two folders is two lines, picked separately. Each group's box checks everything under it, and
+// shows mixed when some are checked; allBox does all of it. onChange runs after any change.
+// Returns picks() -> [{ place, zone, name }] of the checked encounters.
+function pickTree(tree, allBox, records, folderList, checked, onChange) {
+  const boxes = []; // { box, leaves (a group) or pick (an encounter) }
+  const refresh = () => {
+    for (const node of boxes) {
+      if (!node.leaves) continue;
+      const on = node.leaves.filter((l) => l.box.checked).length;
+      node.box.checked = on > 0 && on === node.leaves.length;
+      node.box.indeterminate = on > 0 && on < node.leaves.length;
+    }
+    onChange();
+  };
+  const line = (className, label, pick = null) => {
+    const li = make('li', className);
+    const row = make('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = checked;
+    row.append(box, make('span', null, label));
+    li.appendChild(row);
+    const node = { box, li, pick, leaves: pick ? null : [] };
+    boxes.push(node);
+    box.addEventListener('change', () => {
+      if (node.leaves) for (const leaf of node.leaves) leaf.box.checked = box.checked;
+      refresh();
+    });
+    return node;
+  };
 
-// A checkbox line in the export tree. A group's box checks everything under it; its state follows them.
-function exportNode(className, label, pick = null) {
-  const li = make('li', className);
-  const line = make('label');
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  box.checked = true;
-  line.append(box, make('span', null, label));
-  li.appendChild(line);
-  const node = { box, li, pick, leaves: pick ? null : [] };
-  exportBoxes.push(node);
-  box.addEventListener('change', () => {
-    if (node.leaves) for (const leaf of node.leaves) leaf.box.checked = box.checked;
-    refreshExport();
-  });
-  return node;
-}
-
-// Folders (and Unorganized), then their zones, then the encounters in each. An encounter in two folders is two
-// lines, picked separately.
-function openExport() {
-  exportBoxes = [];
-  const tree = $('export-tree');
   tree.replaceChildren();
-  const records = encounterData?.encounters || [];
-  const all = { box: $('export-all'), leaves: [] };
-  $('export-all').checked = true;
-  for (const place of [...folders(), UNORGANIZED]) {
+  const all = { box: allBox, leaves: [] };
+  for (const place of [...folderList, UNORGANIZED]) {
     const inPlace = records.filter((r) => r.places.includes(place));
     if (!inPlace.length) continue;
-    const folderNode = exportNode('export-folder', `${placeName(place)} · ${plural(inPlace.length, 'encounter')}`);
+    const folder = line('export-folder', `${placeName(place)} · ${plural(inPlace.length, 'encounter')}`);
     const zones = make('ul');
     const byZone = new Map();
     for (const record of inPlace) {
@@ -1077,26 +1081,41 @@ function openExport() {
       byZone.get(key).push(record);
     }
     for (const list of byZone.values()) {
-      const zoneNode = exportNode('export-zone', list[0].zone);
+      const zone = line('export-zone', list[0].zone);
       const items = make('ul');
       for (const record of list) {
-        const leaf = exportNode('export-encounter', record.name, { place, zone: record.zone, name: record.name });
-        zoneNode.leaves.push(leaf);
-        folderNode.leaves.push(leaf);
+        const leaf = line('export-encounter', record.name, { place, zone: record.zone, name: record.name });
+        zone.leaves.push(leaf);
+        folder.leaves.push(leaf);
         all.leaves.push(leaf);
         items.appendChild(leaf.li);
       }
-      zoneNode.li.appendChild(items);
-      zones.appendChild(zoneNode.li);
+      zone.li.appendChild(items);
+      zones.appendChild(zone.li);
     }
-    folderNode.li.appendChild(zones);
-    tree.appendChild(folderNode.li);
+    folder.li.appendChild(zones);
+    tree.appendChild(folder.li);
   }
-  exportBoxes.push(all);
-  $('export-all').onchange = () => {
-    for (const leaf of all.leaves) leaf.box.checked = $('export-all').checked;
-    refreshExport();
+  boxes.push(all);
+  allBox.checked = checked;
+  allBox.onchange = () => {
+    for (const leaf of all.leaves) leaf.box.checked = allBox.checked;
+    refresh();
   };
+  refresh();
+  return { picks: () => boxes.filter((n) => n.pick && n.box.checked).map((n) => n.pick) };
+}
+
+// Different encounters among picks (one in two folders is one encounter).
+const encounterCount = (picks) => new Set(picks.map((p) => `${p.zone.toLowerCase()}|${p.name.toLowerCase()}`)).size;
+
+// -- export --
+
+const exportDialog = $('export-dialog');
+let exportTree = null;
+
+function openExport() {
+  exportTree = pickTree($('export-tree'), $('export-all'), encounterData?.encounters || [], folders(), true, refreshExport);
   if (!$('export-name').value.trim()) $('export-name').value = 'AugurACT encounters';
   refreshExport();
   exportDialog.showModal();
@@ -1104,29 +1123,18 @@ function openExport() {
   $('export-name').select();
 }
 
-// Each group's box checked when all under it are, mixed when some are; the count and the Export button follow.
 function refreshExport() {
-  for (const node of exportBoxes) {
-    if (!node.leaves) continue;
-    const on = node.leaves.filter((l) => l.box.checked).length;
-    node.box.checked = on > 0 && on === node.leaves.length;
-    node.box.indeterminate = on > 0 && on < node.leaves.length;
-  }
-  const picks = exportPicks();
-  const encounters = new Set(picks.map((p) => `${p.zone}|${p.name}`)).size;
-  $('export-count').textContent = picks.length ? `${plural(encounters, 'encounter')} will be exported.` : 'Nothing chosen.';
+  if (!exportTree) return;
+  const picks = exportTree.picks();
+  $('export-count').textContent = picks.length ? `${plural(encounterCount(picks), 'encounter')} will be exported.` : 'Nothing chosen.';
   $('export-save').disabled = !picks.length || !$('export-name').value.trim();
-}
-
-function exportPicks() {
-  return exportBoxes.filter((n) => n.pick && n.box.checked).map((n) => n.pick);
 }
 
 $('export-name').addEventListener('input', refreshExport);
 // Handled on submit, not on "close" (see the update dialog).
 exportDialog.querySelector('form').addEventListener('submit', (event) => {
   if (event.submitter?.value !== 'export') return;
-  const picks = exportPicks();
+  const picks = exportTree.picks();
   if (!picks.length || !$('export-name').value.trim()) {
     event.preventDefault();
     return;
@@ -1143,12 +1151,111 @@ $('data-export').addEventListener('click', () => {
   openExport();
 });
 
+// -- import (replaces everything) --
+
 $('data-import').addEventListener('click', (event) => {
   event.stopPropagation();
   const anchor = $('data-import');
   ask(anchor.parentElement, anchor,
-    'Replace the encounters data with an export (.aug)? What’s there now is saved first, so it can be imported back.',
+    'Replace the encounters data with an export (.aug):',
     [['Choose file…', () => send({ type: 'import-data' }), true]]);
+});
+
+// -- import from (adds the chosen encounters) --
+
+const pickDialog = $('pick-dialog');
+let pickState = null; // { token, records, tree, confirming }
+
+$('data-import-from').addEventListener('click', (event) => {
+  event.stopPropagation();
+  const anchor = $('data-import-from');
+  ask(anchor.parentElement, anchor,
+    'Add individual encounters from an export (.aug):',
+    [['Choose file…', () => send({ type: 'import-from' }), true]]);
+});
+
+// The plugin opened the file: choose from its encounters, all unchecked to start.
+function onImportPick(data) {
+  const records = data.encounters || [];
+  $('pick-title').textContent = `Add encounters from ${data.name || 'an export'}`;
+  $('pick-source').textContent = [data.file, data.exported && `exported ${data.exported}`].filter(Boolean).join(' · ');
+  pickState = { token: data.token, records, tree: null, confirming: false };
+  pickState.tree = pickTree($('pick-tree'), $('pick-all'), records, data.folders || [], false, refreshPick);
+  showPickStep(false);
+  pickDialog.showModal();
+}
+
+// The picked encounters you already have (same zone and bosses), which adding replaces.
+function pickReplaced() {
+  const seen = new Set();
+  const replaced = [];
+  for (const pick of pickState.tree.picks()) {
+    const record = pickState.records.find((r) => r.zone === pick.zone && r.name === pick.name);
+    const key = `${pick.zone.toLowerCase()}|${pick.name.toLowerCase()}`;
+    if (!record || seen.has(key)) continue;
+    seen.add(key);
+    if (findRecord(record.zone, record.bosses.map((b) => b.name))) replaced.push(record);
+  }
+  return replaced;
+}
+
+function refreshPick() {
+  if (!pickState?.tree) return;
+  const picks = pickState.tree.picks();
+  const replaced = pickReplaced();
+  $('pick-count').textContent = picks.length
+    ? `${plural(encounterCount(picks), 'encounter')} will be added${replaced.length ? `, ${replaced.length} of them replacing ones you have` : ''}.`
+    : 'Nothing chosen.';
+  $('pick-add').disabled = !picks.length;
+}
+
+// Choosing, or (confirming) the list of encounters adding will replace.
+function showPickStep(confirming) {
+  pickState.confirming = confirming;
+  $('pick-choose').hidden = confirming;
+  $('pick-confirm').hidden = !confirming;
+  $('pick-back').hidden = !confirming;
+  $('pick-add').textContent = confirming ? 'Replace and add' : 'Add';
+  if (confirming) {
+    // By zone, each zone's encounters under it.
+    const zones = new Map();
+    for (const record of pickReplaced()) {
+      const key = record.zone.toLowerCase();
+      if (!zones.has(key)) zones.set(key, { zone: record.zone, names: [] });
+      zones.get(key).names.push(record.name);
+    }
+    $('pick-replaced').replaceChildren(...[...zones.values()].map(({ zone, names }) => {
+      const li = make('li', 'pick-zone', zone);
+      const list = make('ul');
+      list.append(...names.map((name) => make('li', null, name)));
+      li.appendChild(list);
+      return li;
+    }));
+    $('pick-add').focus();
+  } else {
+    refreshPick();
+  }
+}
+
+$('pick-back').addEventListener('click', () => showPickStep(false));
+pickDialog.querySelector('form').addEventListener('submit', (event) => {
+  if (event.submitter?.value !== 'add' || !pickState) {
+    pickState = null;
+    return;
+  }
+  const picks = pickState.tree.picks();
+  if (!picks.length) {
+    event.preventDefault();
+    return;
+  }
+  // Encounters it would replace are shown first, to confirm.
+  if (!pickState.confirming && pickReplaced().length) {
+    event.preventDefault();
+    showPickStep(true);
+    return;
+  }
+  send({ type: 'merge-import', token: pickState.token, picks });
+  pickState = null;
 });
 
 // ---- tabs ----
@@ -1241,6 +1348,7 @@ if (host) {
     else if (data.type === 'encounter-npcs') onEncounterNpcs(data);
     else if (data.type === 'encounter-data') onEncounterData(data);
     else if (data.type === 'notice') notice(data.text, data.error);
+    else if (data.type === 'import-pick') onImportPick(data);
     else for (const feature of features) feature.messages?.[data.type]?.(data);
   });
   send({ type: 'ready' });

@@ -228,6 +228,11 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
   is first saved as `AugurACT.before-import.aug` next to the encounters data (in ACT's Config folder), images and
   empty folders included. The import's notice shows that path and a "revert" button, which puts it back
   straight away; importing that file does too.
+  **Import from** adds chosen encounters from a `.aug` instead of replacing everything: after the file is picked,
+  the same kind of tree (all unchecked) chooses what to add, each in the folders it's checked in. Folders that
+  don't exist yet are made (matched ignoring case). An encounter already there (same zone and bosses) is replaced
+  by the export's and also stays in the folders it was in; those are listed to confirm (or go back, or cancel)
+  before anything changes. The data before it is saved and "revert" undoes it, as for an import.
 - **Zones are listed alphabetically; a zone's encounters in the user's order**, new ones last. On the Encounters
   data tab, the arrows at the end of an encounter's row move it up or down within its zone (not while
   filtering). The order is the same in every place; in a folder, the arrows move it past the next encounter of the

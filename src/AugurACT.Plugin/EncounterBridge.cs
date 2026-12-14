@@ -34,6 +34,9 @@ namespace AugurACT.Plugin
         private EncounterStore? store;
         private ScanOptions? scanOptions;
         private bool stopping;
+        // The file "Import from" opened, until its "merge-import" arrives. Worker thread only.
+        private string? pendingToken;
+        private string? pendingText;
 
         public EncounterBridge(Action<string> post, Action<string> setStatus, string storePath, EffectImages images)
         {
@@ -88,10 +91,18 @@ namespace AugurACT.Plugin
                     Enqueue(() => Export(exportName, picks), urgent: true);
                     break;
                 case HostMessages.ImportData:
-                    ChooseImport();
+                    ChooseImport(from: false);
                     break;
                 case HostMessages.RevertImport:
                     Enqueue(RevertImport, urgent: true);
+                    break;
+                case HostMessages.ImportFrom:
+                    ChooseImport(from: true);
+                    break;
+                case HostMessages.MergeImport:
+                    var token = request.Token;
+                    var mergePicks = request.Picks ?? new List<ExportPick>();
+                    Enqueue(() => MergeImport(token, mergePicks), urgent: true);
                     break;
                 // OCR blocks, so it runs on the worker thread with the user's other requests.
                 case HostMessages.AddEffectImage:
@@ -448,14 +459,15 @@ namespace AugurACT.Plugin
             });
         }
 
-        // On the UI thread (the page's message arrives there): the user picks the file, then the worker imports it.
-        private void ChooseImport()
+        // On the UI thread (the page's message arrives there): the user picks the file, then the worker imports it,
+        // or for "Import from" reads it for the page to pick from.
+        private void ChooseImport(bool from)
         {
             string path;
             string text;
             using (var dialog = new OpenFileDialog
             {
-                Title = "Import encounters data",
+                Title = from ? "Add encounters from an export" : "Import encounters data",
                 Filter = "AugurACT export (*.aug)|*.aug",
                 CheckFileExists = true,
             })
@@ -478,7 +490,94 @@ namespace AugurACT.Plugin
                 return;
             }
 
-            Enqueue(() => Import(path, text), urgent: true);
+            if (from)
+            {
+                Enqueue(() => OfferImport(path, text), urgent: true);
+            }
+            else
+            {
+                Enqueue(() => Import(path, text), urgent: true);
+            }
+        }
+
+        private void OfferImport(string path, string text)
+        {
+            try
+            {
+                var export = EncounterExport.Parse(text);
+                pendingToken = Guid.NewGuid().ToString("N");
+                pendingText = text;
+                post(HostMessages.ToJson(new ImportPickMessage
+                {
+                    Token = pendingToken,
+                    File = path,
+                    Name = export.Name,
+                    Exported = export.Exported,
+                    Folders = export.Folders,
+                    Encounters = export.Encounters,
+                }));
+            }
+            catch (ArgumentException ex)
+            {
+                post(HostMessages.ToJson(new NoticeMessage { Text = ex.Message, Error = true }));
+            }
+        }
+
+        // Adds the picked encounters of the file "Import from" opened, after saving the current data as for an
+        // import, so "revert" undoes it too.
+        private void MergeImport(string? token, List<ExportPick> picks)
+        {
+            var message = new EncounterDataMessage { Path = storePath };
+            try
+            {
+                if (token == null || token != pendingToken || pendingText == null)
+                {
+                    throw new ArgumentException("Choose the file again: the one picked from is no longer open.");
+                }
+
+                var export = EncounterExport.Parse(pendingText);
+                var current = Store();
+                var backup = EncounterExport.Create(current, null, "Before import " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"), DateTime.Now, ReadImage).ToJson();
+                var result = export.MergeInto(current, picks, images.Save);
+                EncounterStore.WriteFile(BackupPath, backup);
+                current.Save(storePath);
+                store = null;
+                Store();
+                pendingToken = pendingText = null;
+
+                var parts = new List<string>();
+                if (result.Added.Count > 0)
+                {
+                    parts.Add($"{result.Added.Count} added");
+                }
+
+                if (result.Replaced.Count > 0)
+                {
+                    parts.Add($"{result.Replaced.Count} replaced");
+                }
+
+                if (result.FoldersCreated > 0)
+                {
+                    parts.Add($"{result.FoldersCreated} new {(result.FoldersCreated == 1 ? "folder" : "folders")}");
+                }
+
+                message.Notice = $"Encounters from {export.Name}: {string.Join(", ", parts)}. The data before it is saved in {BackupPath}.";
+                message.Revertable = true;
+                setStatus("Encounters imported");
+            }
+            catch (ArgumentException ex)
+            {
+                message.Error = ex.Message;
+            }
+            catch (Exception ex)
+            {
+                store = null; // drop anything half-merged; the file on disk is unchanged
+                message.Error = "Adding the encounters failed: " + ex.Message;
+                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: import from failed");
+            }
+
+            message.With(Store());
+            post(HostMessages.ToJson(message));
         }
 
         // All of the encounters data as it was before the last import, with its images.

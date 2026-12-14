@@ -182,7 +182,10 @@ button.link:hover:not(:disabled) { background: transparent; }
 /* Encounters data */
 .data-tools { display: flex; gap: 8px; margin-bottom: 8px; }
 .data-tools .pop-wrap { display: inline-block; }
-#export-dialog { width: min(560px, calc(100vw - 32px)); }
+#export-dialog, #pick-dialog { width: min(560px, calc(100vw - 32px)); }
+.pick-replaced { max-height: 40vh; overflow: auto; margin: 0 0 8px; padding: 4px 6px 4px 22px; border: 1px solid var(--rule); border-radius: 4px; }
+.pick-replaced .pick-zone { font-weight: 600; }
+.pick-replaced ul { margin: 0 0 4px; padding-left: 22px; font-weight: normal; }
 .export-all { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .export-tree, .export-tree ul { list-style: none; margin: 0; padding: 0; }
 .export-tree { max-height: 50vh; overflow: auto; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 4px; }

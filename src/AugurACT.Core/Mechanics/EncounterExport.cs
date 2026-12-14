@@ -138,9 +138,28 @@ namespace AugurACT.Core.Mechanics
                 throw new ArgumentException("That export was made by a newer AugurACT. Update the plugin to import it.");
             }
 
-            export.Folders ??= new List<string>();
-            export.Encounters ??= new List<EncounterRecord>();
+            export.Folders = export.Folders?.Where(f => f != null).Select(f => f.Trim()).ToList() ?? new List<string>();
+            export.Encounters = export.Encounters?.Where(e => e != null).ToList() ?? new List<EncounterRecord>();
             export.Images ??= new List<ExportImage>();
+            // Lists a hand-edited file may leave out; with no places, an encounter is in Unorganized.
+            foreach (var record in export.Encounters)
+            {
+                record.Bosses ??= new List<NpcRecord>();
+                record.Adds ??= new List<NpcRecord>();
+                record.EventTexts ??= new List<EventTexts.EventTextRecord>();
+                record.Effects ??= new List<EffectRecord>();
+                foreach (var effect in record.Effects)
+                {
+                    effect.Screenshots ??= new List<string>();
+                }
+
+                record.Places = record.Places?.Where(p => p != null).Select(p => p.Trim()).Distinct().ToList() ?? new List<string>();
+                if (record.Places.Count == 0)
+                {
+                    record.Places.Add(EncounterFolders.Unorganized);
+                }
+            }
+
             return export;
         }
 
@@ -149,10 +168,95 @@ namespace AugurACT.Core.Mechanics
         // at the names it gives. Load the saved result again to tidy it (EncounterStore.Load).
         public EncounterStore ToStore(EncounterStore current, Func<byte[], string> saveImage)
         {
+            SaveImages(Encounters, saveImage);
+            return new EncounterStore { Folders = Folders, Encounters = Encounters, Blacklist = current.Blacklist };
+        }
+
+        // "Import from": adds the picked encounters (each in the places picked, as in Create) to store. Folders it
+        // doesn't have yet are made. An encounter it already has (same zone and bosses) is replaced by the
+        // export's, keeping the places it was in as well. Load the saved result again to tidy it.
+        public MergeResult MergeInto(EncounterStore store, IEnumerable<ExportPick> picks, Func<byte[], string> saveImage)
+        {
+            var places = new Dictionary<EncounterRecord, List<string>>();
+            foreach (var pick in picks)
+            {
+                var place = pick.Place ?? EncounterFolders.Unorganized;
+                var record = Encounters.FirstOrDefault(e => EncounterFolders.SameZone(e.Zone, pick.Zone)
+                    && string.Equals(e.Name, pick.Name?.Trim(), StringComparison.OrdinalIgnoreCase)
+                    && e.Places.Contains(place));
+                if (record == null)
+                {
+                    continue;
+                }
+
+                if (!places.TryGetValue(record, out var list))
+                {
+                    places[record] = list = new List<string>();
+                }
+
+                if (!list.Contains(place))
+                {
+                    list.Add(place);
+                }
+            }
+
+            if (places.Count == 0)
+            {
+                throw new ArgumentException("Choose at least one encounter to add.");
+            }
+
+            // Folders by name, ignoring case; new ones after the store's own, in the export's order.
+            var result = new MergeResult();
+            var folderNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [EncounterFolders.Unorganized] = EncounterFolders.Unorganized };
+            var picked = places.Values.SelectMany(p => p).ToList();
+            foreach (var folder in Folders.Concat(picked).Where(f => f.Length > 0 && picked.Contains(f)).Distinct())
+            {
+                var have = store.Folders.FirstOrDefault(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
+                if (have == null)
+                {
+                    store.Folders.Add(have = folder.Trim());
+                    result.FoldersCreated++;
+                }
+
+                folderNames[folder] = have;
+            }
+
+            var copies = new List<EncounterRecord>();
+            foreach (var record in Encounters.Where(places.ContainsKey))
+            {
+                var copy = EncounterStore.FromJson<EncounterRecord>(EncounterStore.ToJson(record));
+                copy.Places = places[record].Select(p => folderNames[p]).Distinct().ToList();
+                copies.Add(copy);
+            }
+
+            SaveImages(copies, saveImage);
+            foreach (var copy in copies)
+            {
+                var existing = store.Find(copy.Zone, copy.Bosses.Select(b => b.Name));
+                if (existing == null)
+                {
+                    store.Encounters.Add(copy);
+                    result.Added.Add(copy.Name);
+                    continue;
+                }
+
+                copy.Places = existing.Places.Concat(copy.Places).Distinct().ToList();
+                store.Encounters[store.Encounters.IndexOf(existing)] = copy;
+                result.Replaced.Add(copy.Name);
+            }
+
+            return result;
+        }
+
+        // Stores the images these records use (from this export) and points the records at the names they're
+        // stored under. An image the export doesn't carry is left as named.
+        private void SaveImages(List<EncounterRecord> records, Func<byte[], string> saveImage)
+        {
+            var used = new EncounterStore { Encounters = records }.ImagesInUse();
             var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var image in Images)
             {
-                if (image?.Name == null || image.Data == null)
+                if (image?.Name == null || image.Data == null || !used.Contains(image.Name))
                 {
                     continue;
                 }
@@ -170,18 +274,26 @@ namespace AugurACT.Core.Mechanics
                 renamed[image.Name] = saveImage(bytes);
             }
 
-            foreach (var effect in Encounters.SelectMany(e => e.Effects ?? new List<EffectRecord>()))
+            foreach (var effect in records.SelectMany(e => e.Effects))
             {
                 if (effect.Icon != null && renamed.TryGetValue(effect.Icon, out var icon))
                 {
                     effect.Icon = icon;
                 }
 
-                effect.Screenshots = (effect.Screenshots ?? new List<string>()).Select(s => renamed.TryGetValue(s, out var n) ? n : s).ToList();
+                effect.Screenshots = effect.Screenshots.Select(s => renamed.TryGetValue(s, out var n) ? n : s).ToList();
             }
-
-            return new EncounterStore { Folders = Folders, Encounters = Encounters, Blacklist = current.Blacklist };
         }
+    }
+
+    // What "Import from" did: the names of the encounters added and of those replaced, and how many folders it made.
+    public sealed class MergeResult
+    {
+        public List<string> Added { get; } = new List<string>();
+
+        public List<string> Replaced { get; } = new List<string>();
+
+        public int FoldersCreated { get; set; }
     }
 
     [DataContract]
