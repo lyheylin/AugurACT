@@ -100,5 +100,21 @@ window.AugurUtil = (() => {
     return cell;
   }
 
-  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, removeCell };
+  // Recorded encounters (in the encounters data) in the fight's zone whose bosses appear in it, best first. The
+  // fight's names are ACT's title and, once analyzed, the NPCs in its summary.
+  function matchRecords(encounter, summary) {
+    const records = window.AugurPage.ctx?.getData()?.encounters || [];
+    const zone = (encounter.zone || '').toLowerCase();
+    const names = new Set((encounter.title || '').toLowerCase().split(', '));
+    for (const c of summary?.barrages || []) names.add(c.npc.toLowerCase());
+    for (const g of summary?.eventTexts || []) for (const o of g.occurrences) if (o.npc) names.add(o.npc.toLowerCase());
+    return records
+      .filter((r) => r.zone.toLowerCase() === zone)
+      .map((r) => ({ record: r, hits: r.bosses.filter((b) => names.has(b.name.toLowerCase())).length }))
+      .filter((m) => m.hits > 0)
+      .sort((a, b) => (b.hits === b.record.bosses.length) - (a.hits === a.record.bosses.length) || b.hits - a.hits)
+      .map((m) => m.record);
+  }
+
+  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, removeCell, matchRecords };
 })();

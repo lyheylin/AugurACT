@@ -24,6 +24,7 @@
     <button type="button" id="refresh" class="host-only" hidden>Refresh list</button>
   </header>
   <p id="notice" class="notice" role="status" hidden></p>
+  <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
 
   <section id="encounters-view" role="tabpanel" aria-labelledby="tab-encounters">
     <p id="empty" class="muted">Waiting for ACT's encounter list.</p>
@@ -44,13 +45,13 @@
       <input id="data-filter" type="search" placeholder="Filter by encounter or zone" aria-label="Filter encounters">
     </div>
     <p id="data-path" class="muted hint"></p>
-    <p id="data-empty" class="muted">No encounters recorded yet. Use "Update encounters data" on a fight in the Encounters tab.</p>
+    <p id="data-empty" class="muted">No encounters recorded yet. Use "Add +" on a fight in the Encounters tab.</p>
     <div id="data-zones"></div>
   </section>
 
   <dialog id="update-dialog" aria-labelledby="update-title">
     <form method="dialog">
-      <h2 id="update-title">Update encounters data</h2>
+      <h2 id="update-title">Add encounter</h2>
       <p id="update-source" class="muted"></p>
       <p>Choose the main NPC. Choose more than one when bosses are fought together. The others are recorded as adds.</p>
       <p id="update-status" class="muted" role="status"></p>
@@ -58,7 +59,7 @@
       <p id="update-preview" class="preview"></p>
       <div class="dialog-buttons">
         <button type="submit" value="cancel" formnovalidate>Cancel</button>
-        <button type="submit" value="save" id="update-save" class="primary" disabled>Save</button>
+        <button type="submit" value="save" id="update-save" class="primary" disabled>Add</button>
       </div>
     </form>
   </dialog>

@@ -286,6 +286,26 @@ public class TriggerTests
     }
 
     [Fact]
+    public void SaveAndImportAsksThePluginToAddTheSavedTrigger()
+    {
+        var store = Recorded();
+        Assert.Null(Run(store, AddFromFight).Import);
+
+        var added = Run(store, AddFromFight.Replace("Spread", "Move").Replace("\"type\"", "\"import\":true,\"type\""));
+        Assert.Equal("Move", added.Import!.SoundData);
+        Assert.Null(added.ImportReplaces);
+
+        const string move = """{"regex":"Bossy\\\\/a roars!","sound":3,"soundData":"Move","category":"Zone","restrictToZone":true}""";
+        const string run = """{"regex":"Bossy\\\\/a roars!","sound":3,"soundData":"Run","category":"Zone","restrictToZone":true}""";
+        var edited = Run(store, """{"type":"edit-event-trigger","import":true,"zone":"Zone","name":"Bossy","text":"Bossy roars!","original":""" + move + ""","trigger":""" + run + "}");
+        Assert.Equal("Run", edited.Import!.SoundData);
+        Assert.Equal("Move", edited.ImportReplaces!.SoundData);
+
+        // A save that fails imports nothing: the plugin never gets a result.
+        Assert.Throws<ArgumentException>(() => Run(store, """{"type":"edit-event-trigger","import":true,"zone":"Zone","name":"Bossy","text":"Bossy roars!","original":""" + move + ""","trigger":""" + run + "}"));
+    }
+
+    [Fact]
     public void ATriggerAndItsLineSurviveSavingAndLoading()
     {
         var store = Recorded();

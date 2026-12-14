@@ -203,16 +203,23 @@ variable class or number, and each repeating group's interval and variation (`ST
 ## Encounters data in the plugin
 
 Separate from the catalog above, the plugin keeps the user's own record of encounters in
-`%APPDATA%\Advanced Combat Tracker\Config\AugurACT.encounters.json`. It is written only when the user clicks
-"Update encounters data" on an ACT fight and confirms its main NPCs.
+`%APPDATA%\Advanced Combat Tracker\Config\AugurACT.encounters.json`. An encounter is added when the user clicks
+"Add +" on an ACT fight and confirms its main NPCs; a fight whose encounter is already recorded shows
+"View encounter →" instead.
 
 - **An encounter is its zone plus its set of main NPCs** (bosses). Several can be chosen for bosses fought
   together. Recording another fight with the same zone and bosses adds to that encounter.
+- **Zones are listed alphabetically; a zone's encounters in the user's order**, new ones last. On the Encounters
+  data tab, the arrows at the end of an encounter's row move it up or down within its zone (not while
+  filtering), and the red cross after them removes the encounter, with everything recorded for it, after asking.
 - **Every other NPC in the fight is an add**, listed under the encounter. The red cross at the end of its row
   removes one; a later fight it shows up in records it again.
 - **Each NPC carries its own mechanic flags.** Today that is only `releasesBarrage`: yes once any recorded fight
   showed that NPC releasing a barrage (blocked or missed). A later fight without a release never turns it back
-  to no, and a cancelled or unreleased warning doesn't count. More mechanics will add their own flags.
+  to no, and a cancelled or unreleased warning doesn't count. More mechanics will add their own flags. On the
+  Encounters data tab a yes is a checked box and a no a red cross box; clicking one asks, beside it, whether to
+  change it. Each boss and add can be changed, and the encounter's own box when it has one boss (with several,
+  it is yes when any boss is). A later fight that shows a release still turns a no back to yes.
 - **Each encounter has a list of event texts** (`eventTexts`: kind, template, date added, and optionally the
   user's `description` and a `timer`). Texts are added from a fight's list under the timeline ("Add +", which
   picks the recorded encounter in the fight's zone whose bosses appear in it) or by hand on the Encounters data
@@ -237,6 +244,9 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
   does: `<Trigger R="A ghouly bladegaze&#92;&#92;/a is ..." SD="Scout add" ST="3" CR="T" C="..." T="F" TN=""
   Ta="F" />`), **Import** (straight into ACT's custom triggers, replacing one with the same regex and category)
   and a red cross that removes it. Every remove on the page is a small red cross at the very end of its row.
+  The trigger dialog saves with **Save & Import** (the default: saves, then imports into ACT as Import does) or
+  **Save** (only the encounters data). After an edit that changed the regex or category, ACT keeps the old
+  version as a separate trigger; the notice says so when it's still there.
 - **The blacklist** (`eventTextBlacklist`, in the same file) holds templates never to list. Blacklisting a text
   also removes it from every encounter's list. Summaries leave blacklisted lines out, so a change to the
   blacklist makes the plugin analyze every encounter again. Manage it on the Blacklist tab.

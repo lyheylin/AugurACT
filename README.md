@@ -38,7 +38,8 @@ dependency DLLs.
 ## Use the plugin
 
 - **Encounters:** the tab lists ACT's encounters. Select one to see its timeline.
-- **Update encounters data:** records the fight under its zone and main NPCs, with its adds.
+- **Add +:** records the fight's encounter under its zone and main NPCs, with its adds. Once the encounter is
+  recorded, the button becomes **View encounter →**, which opens it on the Encounters data tab.
 - **Event texts:** each fight's emotes, NPC speech and narration, grouped by text. Add them to the recorded
   encounter, or blacklist them.
 - **Triggers:** give an event text an ACT trigger whose regex matches the line as the game wrote it. Copy it

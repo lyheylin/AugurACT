@@ -289,12 +289,12 @@ namespace AugurACT.Plugin
                     var current = Store();
                     message.Result = current.Update(encounter.ZoneName, bosses, npcs, summary.Barrages, DateTime.Now);
                     current.Save(storePath);
-                    setStatus($"Encounters data updated: {message.Result.Name}");
+                    setStatus(message.Result.IsNew ? $"Encounter added: {message.Result.Name}" : $"Fight added to {message.Result.Name}");
                 }
             }
             catch (Exception ex)
             {
-                message.Error = "Updating encounters data failed: " + ex.Message;
+                message.Error = "Adding the encounter failed: " + ex.Message;
                 ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: encounters data update failed");
             }
 
@@ -307,10 +307,11 @@ namespace AugurACT.Plugin
         private void EditStore(IStoreEdit edit, string json)
         {
             var message = new EncounterDataMessage { Path = storePath };
+            StoreEditResult? result = null;
             try
             {
                 var current = Store();
-                var result = edit.Apply(json, current, DateTime.Now);
+                result = edit.Apply(json, current, DateTime.Now);
                 current.Save(storePath);
                 message.Notice = result.Notice;
                 if (result.ChangesScanOptions)
@@ -330,7 +331,36 @@ namespace AugurACT.Plugin
             }
 
             message.With(Store());
-            post(HostMessages.ToJson(message));
+            if (result?.Import == null || message.Error != null)
+            {
+                post(HostMessages.ToJson(message));
+                return;
+            }
+
+            // "Save & Import": on the UI thread, which ACT's trigger list belongs to; one notice says both.
+            var trigger = result.Import;
+            var replaces = result.ImportReplaces;
+            try
+            {
+                ActGlobals.oFormActMain.BeginInvoke(new Action(() =>
+                {
+                    var imported = ActTriggers.Import(trigger, replaces);
+                    if (imported.Error)
+                    {
+                        message.Error = $"{message.Notice} {imported.Text}";
+                    }
+                    else
+                    {
+                        message.Notice = $"{message.Notice} {imported.Text}";
+                    }
+
+                    post(HostMessages.ToJson(message));
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // ACT's window is closing.
+            }
         }
 
         private void AddEffectImage(PageRequest request)

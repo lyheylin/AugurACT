@@ -190,11 +190,30 @@ namespace AugurACT.Core.Mechanics
                 encounter.Adds.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
             }
 
-            Encounters.Sort((a, b) =>
+            // Zones alphabetically; within a zone, the user's order (MoveEncounter), new ones last. OrderBy is stable.
+            var sorted = Encounters.OrderBy(e => e.Zone, StringComparer.OrdinalIgnoreCase).ToList();
+            Encounters.Clear();
+            Encounters.AddRange(sorted);
+        }
+
+        // Moves an encounter by offset places (-1 is up) among the encounters of its own zone, stopping at either
+        // end of the zone. False when it didn't move.
+        public bool MoveEncounter(string? zone, string? name, int offset)
+        {
+            var encounter = FindByName(zone, name) ?? throw new ArgumentException("That encounter isn't in the encounters data.");
+            var inZone = Encounters.Where(e => string.Equals(e.Zone, encounter.Zone, StringComparison.OrdinalIgnoreCase)).ToList();
+            var places = inZone.Select(e => Encounters.IndexOf(e)).ToList();
+            if (!ListOrder.Move(inZone, e => e == encounter, offset))
             {
-                var byZone = StringComparer.OrdinalIgnoreCase.Compare(a.Zone, b.Zone);
-                return byZone != 0 ? byZone : StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
-            });
+                return false;
+            }
+
+            for (var i = 0; i < places.Count; i++)
+            {
+                Encounters[places[i]] = inZone[i];
+            }
+
+            return true;
         }
 
         private static List<string> Clean(IEnumerable<string> names) =>

@@ -73,6 +73,47 @@ public class StoreEditTests
     }
 
     [Fact]
+    public void MovesAnEncounterWithinItsZone()
+    {
+        var store = new EncounterStore();
+        store.Update("Zone", new[] { "Bossy" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+        store.Update("Zone", new[] { "Earlier" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+
+        var result = Run(store, """{"type":"move-encounter","zone":"Zone","name":"Earlier","offset":-1}""");
+
+        Assert.Equal("", result.Notice);
+        Assert.Equal(new[] { "Earlier", "Bossy" }, store.Encounters.Select(e => e.Name));
+    }
+
+    [Fact]
+    public void SetsAnNpcsFlagByHand()
+    {
+        var store = new EncounterStore();
+        store.Update("Zone", new[] { "Bossy" }, new[] { "A minion" }, Array.Empty<BarrageCast>(), Day1);
+        const string request = """{"type":"set-npc-flag","zone":"Zone","name":"Bossy","npc":"a minion","flag":"releasesBarrage","value":true}""";
+
+        Assert.Equal("", Run(store, request).Notice);
+        Assert.True(store.Encounters[0].Adds[0].ReleasesBarrage);
+        Assert.False(store.Encounters[0].Bosses[0].ReleasesBarrage);
+        Run(store, request.Replace("true", "false"));
+        Assert.False(store.Encounters[0].Adds[0].ReleasesBarrage);
+
+        Assert.Contains("doesn't list Nobody", Assert.Throws<ArgumentException>(() => Run(store, request.Replace("a minion", "Nobody"))).Message);
+        Assert.Contains("Unknown flag", Assert.Throws<ArgumentException>(() => Run(store, request.Replace("releasesBarrage", "flies"))).Message);
+    }
+
+    [Fact]
+    public void RemovesAnEncounter()
+    {
+        var store = Recorded();
+        var name = store.Encounters[0].Name;
+
+        Assert.Equal($"{name} removed from the encounters data.", Run(store, $$"""{"type":"remove-encounter","zone":"Zone","name":"{{name}}"}""").Notice);
+        Assert.Empty(store.Encounters);
+        Assert.Throws<ArgumentException>(() => Run(store, $$"""{"type":"remove-encounter","zone":"Zone","name":"{{name}}"}"""));
+    }
+
+    [Fact]
     public void BadInputIsAMessageForTheUser()
     {
         var store = Recorded();

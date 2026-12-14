@@ -65,6 +65,12 @@ namespace AugurACT.Core.Host
             ChangesScanOptions = changesScanOptions;
         }
 
+        // A trigger the plugin adds to ACT's custom triggers once the edit is saved ("Save & Import"), and the
+        // saved trigger it was edited from, if any.
+        public EventTrigger? Import { get; set; }
+
+        public EventTrigger? ImportReplaces { get; set; }
+
         // Shown to the user.
         public string Notice { get; }
 
