@@ -31,23 +31,30 @@ namespace AugurACT.Plugin
         }
 
         // Adds it to ACT's custom triggers, as importing its XML would. One with the same regex and category is
-        // replaced.
-        public static NoticeMessage Import(EventTrigger? trigger)
+        // replaced. editedFrom is the saved trigger it was edited from: when that had another regex or category and
+        // ACT still has it, the notice says so, since ACT keeps it as a separate trigger.
+        public static NoticeMessage Import(EventTrigger? trigger, EventTrigger? editedFrom = null)
         {
             try
             {
                 var t = Check(trigger);
-                var act = new CustomTrigger(t.Regex, t.Sound, t.SoundData ?? "", t.Timer, t.TimerName ?? "", t.ResultsTab)
-                {
-                    Category = t.Category ?? "",
-                    RestrictToCategoryZone = t.RestrictToZone,
-                };
+                var act = ToAct(t);
                 var main = ActGlobals.oFormActMain;
                 var replaced = main.CustomTriggers.ContainsKey(act.Key);
                 main.AddEditCustomTrigger(act);
                 main.RebuildActiveCustomTriggers();
                 var where = string.IsNullOrEmpty(t.Category) ? "" : $" under {t.Category}";
-                return new NoticeMessage { Text = replaced ? $"Trigger updated in ACT{where}." : $"Trigger added to ACT{where}." };
+                var text = replaced ? $"Trigger updated in ACT{where}." : $"Trigger added to ACT{where}.";
+                if (editedFrom != null && !string.IsNullOrWhiteSpace(editedFrom.Regex))
+                {
+                    var oldKey = ToAct(editedFrom).Key;
+                    if (oldKey != act.Key && main.CustomTriggers.ContainsKey(oldKey))
+                    {
+                        text += " Its version from before the edit is still in ACT's custom triggers; remove it there if it isn't wanted.";
+                    }
+                }
+
+                return new NoticeMessage { Text = text };
             }
             catch (ArgumentException ex)
             {
@@ -59,6 +66,13 @@ namespace AugurACT.Plugin
                 return new NoticeMessage { Text = "ACT couldn't add the trigger: " + ex.Message, Error = true };
             }
         }
+
+        private static CustomTrigger ToAct(EventTrigger t) =>
+            new CustomTrigger(t.Regex, t.Sound, t.SoundData ?? "", t.Timer, t.TimerName ?? "", t.ResultsTab)
+            {
+                Category = t.Category ?? "",
+                RestrictToCategoryZone = t.RestrictToZone,
+            };
 
         private static EventTrigger Check(EventTrigger? trigger) =>
             (trigger ?? throw new ArgumentException("The page sent no trigger.")).Checked();

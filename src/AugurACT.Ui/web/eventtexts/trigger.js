@@ -63,7 +63,8 @@
     <p id="trigger-error" role="alert"></p>
     <div class="dialog-buttons">
       <button type="submit" value="cancel" formnovalidate>Cancel</button>
-      <button type="submit" value="save" id="trigger-save" class="primary">Add trigger</button>
+      <button type="submit" value="save" id="trigger-save">Save</button>
+      <button type="submit" value="import" id="trigger-import" class="primary" title="Save the trigger, then add it to ACT’s custom triggers">Save &amp; Import</button>
     </div>
   </form>
 </dialog>`;
@@ -215,6 +216,7 @@
     else if (field('trigger-timer').checked && !field('trigger-timer-name').value.trim()) problem = 'A trigger timer needs the name of the spell timer to start.';
     field('trigger-error').textContent = problem;
     field('trigger-save').disabled = !!problem;
+    field('trigger-import').disabled = !!problem;
   }
 
   // Shows the text the chosen encounter would save it under, and resets the regex unless the user changed it.
@@ -239,7 +241,6 @@
     const editing = !group && options.trigger ? options.trigger : null;
     state = { record: options.record || null, entry: options.entry || null, group: group || null, trigger: editing, defaultRegex: '', youChecked: new Set() };
     field('trigger-title').textContent = editing ? 'Edit trigger' : 'Add trigger';
-    field('trigger-save').textContent = editing ? 'Save trigger' : 'Add trigger';
     // "Add zone" fills in the encounter's zone: the chosen record's, or the ACT fight's.
     state.zone = () => {
       const z = (group ? recordOf(field('trigger-encounter').value)?.zone : state.record?.zone) || options.encounter?.zone || '';
@@ -251,7 +252,7 @@
     if (group) {
       const matches = matchRecords(options.encounter, options.summary);
       const count = encounterOptions(field('trigger-encounter'), matches[0] || null, matches[0]?.zone || options.encounter?.zone);
-      if (!count) field('trigger-encounter-hint').textContent = 'No encounters recorded yet. Use "Update encounters data" on this fight first.';
+      if (!count) field('trigger-encounter-hint').textContent = 'No encounters recorded yet. Use "Add +" on this fight first.';
     }
     field('trigger-regex').value = '';
     dialog.querySelector('input[name="trigger-sound"][value="0"]').checked = true;
@@ -300,7 +301,8 @@
     // Handled on submit, not on "close" (see the update dialog in app.js).
     dialog.querySelector('form').addEventListener('submit', (event) => {
       const current = state;
-      if (event.submitter?.value !== 'save' || !current) {
+      const action = event.submitter?.value;
+      if ((action !== 'save' && action !== 'import') || !current) {
         state = null;
         return;
       }
@@ -318,6 +320,7 @@
         ...where,
         zone: t.record.zone,
         name: t.record.name,
+        import: action === 'import',
         trigger: {
           regex: field('trigger-regex').value,
           sound: sound(),

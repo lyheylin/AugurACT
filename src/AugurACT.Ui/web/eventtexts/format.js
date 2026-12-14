@@ -132,20 +132,7 @@ window.AugurEventTexts = (() => {
 
   // ---- matching ACT fights to recorded encounters ----
 
-  // Recorded encounters in the fight's zone whose bosses appear in it, best first.
-  function matchRecords(encounter, summary) {
-    const records = window.AugurPage.ctx?.getData()?.encounters || [];
-    const zone = (encounter.zone || '').toLowerCase();
-    const names = new Set((encounter.title || '').toLowerCase().split(', '));
-    for (const c of summary?.barrages || []) names.add(c.npc.toLowerCase());
-    for (const g of summary?.eventTexts || []) for (const o of g.occurrences) if (o.npc) names.add(o.npc.toLowerCase());
-    return records
-      .filter((r) => r.zone.toLowerCase() === zone)
-      .map((r) => ({ record: r, hits: r.bosses.filter((b) => names.has(b.name.toLowerCase())).length }))
-      .filter((m) => m.hits > 0)
-      .sort((a, b) => (b.hits === b.record.bosses.length) - (a.hits === a.record.bosses.length) || b.hits - a.hits)
-      .map((m) => m.record);
-  }
+  const { matchRecords } = window.AugurUtil;
 
   // Fills a <select> with the recorded encounters, grouped by zone, the given zone's first. Values are
   // JSON [zone, name]; recordOf reads one back.

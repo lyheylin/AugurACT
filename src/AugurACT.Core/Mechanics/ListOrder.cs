@@ -3,8 +3,9 @@ using System.Collections.Generic;
 
 namespace AugurACT.Core.Mechanics
 {
-    // The user's own order of a list in the encounters data (event texts, buffs and detrimentals): entries stay
-    // where they were added, and the page's up / down arrows move them one place at a time.
+    // The user's own order of a list in the encounters data (encounters in a zone, event texts, buffs and
+    // detrimentals): entries stay where they were added, and the page's up / down arrows move them one place at a
+    // time.
     public static class ListOrder
     {
         // Moves the entry that matches by offset places (-1 is up), stopping at either end. False when it didn't move.

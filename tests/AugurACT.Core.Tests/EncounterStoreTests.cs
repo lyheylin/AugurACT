@@ -75,7 +75,7 @@ public class EncounterStoreTests
     }
 
     [Fact]
-    public void SortsByZoneThenEncounterAndNeedsABoss()
+    public void SortsByZoneKeepingTheOrderAddedAndNeedsABoss()
     {
         var store = new EncounterStore();
         store.Update("b zone", new[] { "Zed" }, new[] { "z add", "a add" }, NoCasts, Day1);
@@ -83,10 +83,41 @@ public class EncounterStoreTests
         store.Update("", new[] { "Mystery" }, NoCasts.Select(c => c.Npc), NoCasts, Day1);
         store.Update("A Zone", new[] { "Boss" }, NoCasts.Select(c => c.Npc), NoCasts, Day1);
 
-        Assert.Equal(new[] { "(unknown zone)", "A Zone", "B Zone", "b zone" }, store.Encounters.Select(e => e.Zone));
-        Assert.Equal(new[] { "Mystery", "Boss", "Alpha", "Zed" }, store.Encounters.Select(e => e.Name));
-        Assert.Equal(new[] { "a add", "z add" }, store.Encounters[3].Adds.Select(a => a.Name));
+        Assert.Equal(new[] { "(unknown zone)", "A Zone", "b zone", "B Zone" }, store.Encounters.Select(e => e.Zone));
+        Assert.Equal(new[] { "Mystery", "Boss", "Zed", "Alpha" }, store.Encounters.Select(e => e.Name));
+        Assert.Equal(new[] { "a add", "z add" }, store.Encounters[2].Adds.Select(a => a.Name));
         Assert.Throws<ArgumentException>(() => store.Update("Zone", new[] { " " }, new[] { "x" }, NoCasts, Day1));
+    }
+
+    [Fact]
+    public void EncountersMoveWithinTheirZoneOnly()
+    {
+        var store = new EncounterStore();
+        foreach (var (zone, boss) in new[] { ("B", "Second"), ("A", "Other"), ("B", "First"), ("C", "Last"), ("B", "Third") })
+        {
+            store.Update(zone, new[] { boss }, NoCasts.Select(c => c.Npc), NoCasts, Day1);
+        }
+
+        Assert.Equal(new[] { "Other", "Second", "First", "Third", "Last" }, store.Encounters.Select(e => e.Name));
+        Assert.True(store.MoveEncounter("b", "first", -1));
+        Assert.False(store.MoveEncounter("B", "First", -1)); // already first in its zone, not into zone A
+        Assert.False(store.MoveEncounter("B", "Third", 1)); // already last, not into zone C
+        Assert.Equal(new[] { "Other", "First", "Second", "Third", "Last" }, store.Encounters.Select(e => e.Name));
+        Assert.Throws<ArgumentException>(() => store.MoveEncounter("A", "First", 1));
+
+        // The order survives saving, loading and adding to the zone.
+        var path = Path.Combine(Path.GetTempPath(), "augur-order-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            store.Save(path);
+            var loaded = EncounterStore.Load(path);
+            loaded.Update("B", new[] { "Another" }, NoCasts.Select(c => c.Npc), NoCasts, Day2);
+            Assert.Equal(new[] { "Other", "First", "Second", "Third", "Another", "Last" }, loaded.Encounters.Select(e => e.Name));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]

@@ -10,7 +10,7 @@
 //
 // Log text holds player names and chat, so everything from it is written with textContent.
 
-const { make, damage, plural, removeCell } = window.AugurUtil;
+const { make, damage, plural, removeCell, orderButtons } = window.AugurUtil;
 const mechanics = window.AugurTimeline.mechanics;
 const host = window.chrome?.webview;
 const encounters = new Map(); // id -> encounter
@@ -101,12 +101,14 @@ function upsert(info, prepend) {
   action.hidden = !host;
 
   if (host) {
-    const button = make('button', 'update-data', 'Update encounters data');
+    // "Add +" or "View encounter →", whichever fits; fillRow sets it.
+    const button = make('button', 'data-action');
     button.type = 'button';
-    button.title = 'Record this fight in the encounters data, choosing its main NPC';
     button.addEventListener('click', (event) => {
       event.stopPropagation();
-      openUpdate(encounter);
+      const record = recordOf(encounter);
+      if (record) viewRecord(record);
+      else openUpdate(encounter);
     });
     action.appendChild(button);
   }
@@ -145,6 +147,25 @@ function fillRow(encounter) {
   row.cells[1].title = encounter.zone || '';
   row.classList.toggle('pending', encounter.state === 'pending');
   row.title = encounter.state === 'error' ? `${encounter.error} Click to try again.` : encounter.source || '';
+  fillAction(encounter);
+}
+
+// The recorded encounter this fight is, if the encounters data has it.
+function recordOf(encounter) {
+  return window.AugurUtil.matchRecords(encounter, encounter.summary)[0] || null;
+}
+
+// Also run when the encounters data changes. Left alone while an add is saving.
+function fillAction(encounter) {
+  const button = encounter.row.querySelector('.data-action');
+  if (!button || encounter.adding) return;
+  const record = recordOf(encounter);
+  button.disabled = false;
+  button.classList.toggle('recorded', !!record);
+  button.textContent = record ? 'View encounter →' : 'Add +';
+  button.title = record
+    ? `Show ${record.name} on the Encounters data tab`
+    : 'Add this fight’s encounter to the encounters data, choosing its main NPC';
 }
 
 // ---- encounter detail ----
@@ -436,9 +457,9 @@ function previewUpdate() {
   const known = findRecord(zone, bosses);
   const name = [...bosses].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).join(', ');
   const where = known
-    ? `adds a fight to ${name} (recorded ${plural(known.updates, 'time')})`
-    : `creates a new encounter, ${name}`;
-  preview.textContent = `Saving ${where} in ${zone}, with ${plural(all - bosses.length, 'add')}.`;
+    ? `adds this fight to ${name}, already recorded`
+    : `adds a new encounter, ${name}`;
+  preview.textContent = `This ${where} in ${zone}, with ${plural(all - bosses.length, 'add')}.`;
 }
 
 function findRecord(zone, bosses) {
@@ -459,11 +480,12 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
     pendingUpdate = encounter;
     return;
   }
-  const button = encounter.row.querySelector('.update-data');
+  const button = encounter.row.querySelector('.data-action');
   if (button) {
     button.disabled = true;
-    button.textContent = 'Updating…';
+    button.textContent = 'Adding…';
   }
+  encounter.adding = true;
   send({ type: 'update-encounter', id: encounter.id, bosses });
 });
 
@@ -472,38 +494,117 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
 // Mechanics that record a yes/no per NPC in the encounters data (EncounterStore's NpcRecord).
 const dataFlags = mechanics.filter((m) => m.dataFlag).map((m) => m.dataFlag);
 
-function checkbox(checked, label) {
-  const box = document.createElement('input');
-  box.type = 'checkbox';
-  box.checked = !!checked;
-  // Shown, not edited: the value only comes from fight logs. Not "disabled", which greys it out.
-  box.tabIndex = -1;
-  box.setAttribute('aria-readonly', 'true');
-  box.setAttribute('aria-label', `${label}: ${checked ? 'yes' : 'no'}`);
-  box.addEventListener('click', (event) => event.preventDefault());
-  return box;
+// A yes/no as a small box: a check for yes, a red cross for no. With edit(value), inside ACT, it's a button that
+// asks first, in a small confirmation beside it; without, it only shows. note is its tooltip when read-only.
+let openConfirm = null; // the confirmation shown, if any; one at a time
+function flagBox(value, label, edit = null, note = '') {
+  const wrap = make('span', 'flag');
+  const text = `${label}: ${value ? 'yes' : 'no'}`;
+  const box = make(edit ? 'button' : 'span', `flag-box ${value ? 'yes' : 'no'}`, value ? '\u2713' : '\u2715');
+  wrap.appendChild(box);
+  if (!edit) {
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', text);
+    box.title = note || text;
+    return wrap;
+  }
+  box.type = 'button';
+  box.title = `${text}. Click to change.`;
+  box.setAttribute('aria-label', box.title);
+  // Nothing in here expands or collapses the row it's in.
+  wrap.addEventListener('click', (event) => event.stopPropagation());
+  wrap.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape') closeConfirm(true);
+  });
+  box.addEventListener('click', () => {
+    const open = openConfirm?.wrap === wrap;
+    closeConfirm();
+    if (open) return;
+    const confirmBox = make('span', 'flag-confirm');
+    confirmBox.setAttribute('role', 'group');
+    confirmBox.setAttribute('aria-label', `Change ${label} to ${value ? 'no' : 'yes'}`);
+    const change = make('button', 'primary', 'Change');
+    change.type = 'button';
+    change.addEventListener('click', () => {
+      closeConfirm();
+      edit(!value);
+    });
+    const cancel = make('button', null, 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => closeConfirm(true));
+    confirmBox.append(make('span', null, `Change to ${value ? 'No' : 'Yes'}?`), change, cancel);
+    wrap.appendChild(confirmBox);
+    openConfirm = { wrap, confirmBox, box };
+    change.focus();
+  });
+  return wrap;
+}
+
+function closeConfirm(refocus = false) {
+  if (!openConfirm) return;
+  const { confirmBox, box } = openConfirm;
+  openConfirm = null;
+  confirmBox.remove();
+  if (refocus) box.focus();
+}
+
+// A click anywhere else closes the confirmation (clicks inside a flag stop before reaching here).
+document.addEventListener('click', () => closeConfirm());
+
+// Sets a mechanic's flag on one NPC of a recorded encounter.
+function setFlag(record, npc, flag, value) {
+  send({ type: 'set-npc-flag', zone: record.zone, name: record.name, npc: npc.name, flag: flag.field, value });
 }
 
 const openRecords = new Set(); // "zone|name" of expanded encounters, kept across re-renders
+const recordRows = new Map(); // "zone|name" -> its row, as last rendered
+const recordKey = (record) => `${record.zone}|${record.name}`;
+
+// Shows a recorded encounter on the Encounters data tab: expanded, scrolled to and briefly highlighted.
+function viewRecord(record) {
+  const key = recordKey(record);
+  openRecords.add(key);
+  showTab('data');
+  renderData();
+  if (!recordRows.has(key)) { // hidden by the filter
+    $('data-filter').value = '';
+    renderData();
+  }
+  const row = recordRows.get(key);
+  if (!row) return;
+  row.scrollIntoView({ block: 'start' });
+  row.focus({ preventScroll: true });
+  row.classList.add('flash');
+  setTimeout(() => row.classList.remove('flash'), 1600);
+}
 
 function renderData() {
   const zonesHost = $('data-zones');
   zonesHost.replaceChildren();
+  recordRows.clear();
   if (!encounterData) return;
 
   $('data-path').textContent = encounterData.path ? `Saved in ${encounterData.path}` : '';
   const filter = $('data-filter').value.trim().toLowerCase();
   const records = encounterData.encounters || [];
-  const zones = new Map();
+  // In the data's order: zones alphabetically, each zone's encounters in the user's order. Zones match ignoring
+  // case, as in EncounterStore.
+  const zones = new Map(); // lower-case zone -> { zone, list }
   for (const record of records) {
     const text = [record.zone, record.name, ...record.adds.map((a) => a.name)].join('\n').toLowerCase();
     if (filter && !text.includes(filter)) continue;
-    if (!zones.has(record.zone)) zones.set(record.zone, []);
-    zones.get(record.zone).push(record);
+    const zoneKey = record.zone.toLowerCase();
+    if (!zones.has(zoneKey)) zones.set(zoneKey, { zone: record.zone, list: [] });
+    zones.get(zoneKey).list.push(record);
   }
+  // Only the whole list can be reordered: filtered, a move could swap with a hidden neighbour.
+  const ordered = host && !filter;
 
-  const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated']];
-  for (const [zone, list] of zones) {
+  // Inside ACT, each row ends in its order arrows and remove cross, as event text rows do.
+  const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated'],
+    ...(host ? [[''], ['']] : [])];
+  for (const { zone, list } of zones.values()) {
     const block = make('details', 'data-zone');
     block.open = true;
     const summary = make('summary', null, zone);
@@ -514,27 +615,45 @@ function renderData() {
     const head = table.createTHead().insertRow();
     for (const [text, cls] of headers) head.appendChild(make('th', cls, text));
     const body = table.createTBody();
-    for (const record of list) {
-      const key = `${record.zone}|${record.name}`;
+    list.forEach((record, index) => {
+      const key = recordKey(record);
       const row = body.insertRow();
+      recordRows.set(key, row);
       row.className = 'record';
       row.tabIndex = 0;
       row.insertCell().append(make('span', 'caret'), document.createTextNode(record.name));
       for (const flag of dataFlags) {
         const cell = row.insertCell();
         cell.className = 'center';
-        cell.appendChild(checkbox(record.bosses.some((b) => b[flag.field]), flag.describe(record.name)));
+        // The encounter's own yes/no is any boss's; with one boss it's that boss's, so it can be changed here.
+        const only = record.bosses.length === 1 ? record.bosses[0] : null;
+        cell.appendChild(flagBox(record.bosses.some((b) => b[flag.field]), flag.describe(record.name),
+          host && only ? (value) => setFlag(record, only, flag, value) : null,
+          only ? '' : `Yes when any boss is; change it per boss when the encounter is expanded.`));
       }
       Object.assign(row.insertCell(), { className: 'num', textContent: String(record.adds.length) });
       Object.assign(row.insertCell(), { className: 'num', textContent: String(record.updates) });
       row.insertCell().textContent = record.updated || '';
+      if (host) {
+        const order = row.insertCell();
+        order.className = 'order-cell';
+        if (ordered) {
+          order.appendChild(orderButtons(index, list.length,
+            (offset) => send({ type: 'move-encounter', zone: record.zone, name: record.name, offset }), 'this encounter'));
+        }
+        removeCell(row, `Remove ${record.name} from the encounters data`, () => {
+          // Unlike a text or an add, this takes everything recorded for the encounter with it.
+          if (!confirm(`Remove ${record.name} (${record.zone}) from the encounters data, with its event texts, triggers, buffs and detrimentals?`)) return;
+          send({ type: 'remove-encounter', zone: record.zone, name: record.name });
+        });
+      }
 
       const detail = body.insertRow();
       detail.className = 'record-detail';
       const cell = detail.insertCell();
       cell.colSpan = headers.length;
-      cell.appendChild(npcList('Bosses', record.bosses));
-      cell.appendChild(npcList('Adds', record.adds, host
+      cell.appendChild(npcList('Bosses', record, record.bosses));
+      cell.appendChild(npcList('Adds', record, record.adds, host
         ? (npc) => send({ type: 'remove-add', zone: record.zone, name: record.name, add: npc.name })
         : null));
       for (const feature of features) if (feature.recordSection) cell.appendChild(feature.recordSection(record));
@@ -549,12 +668,13 @@ function renderData() {
       setOpen(openRecords.has(key));
       row.addEventListener('click', () => setOpen(detail.hidden));
       row.addEventListener('keydown', (event) => {
+        if (event.target !== row) return; // the order arrows' own keys
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           setOpen(detail.hidden);
         }
       });
-    }
+    });
     block.appendChild(table);
     zonesHost.appendChild(block);
   }
@@ -562,11 +682,11 @@ function renderData() {
   $('data-empty').hidden = zones.size > 0;
   $('data-empty').textContent = records.length
     ? 'No encounter matches the filter.'
-    : 'No encounters recorded yet. Use "Update encounters data" on a fight in the Encounters tab.';
+    : 'No encounters recorded yet. Use "Add +" on a fight in the Encounters tab.';
 }
 
-// remove(npc), when given, puts a remove cross at the end of each row.
-function npcList(title, npcs, remove = null) {
+// remove(npc), when given, puts a remove cross at the end of each row. Inside ACT, the flags can be changed.
+function npcList(title, record, npcs, remove = null) {
   const box = make('div', 'npc-list');
   box.appendChild(make('h4', null, `${title} (${npcs.length})`));
   if (!npcs.length) {
@@ -585,7 +705,7 @@ function npcList(title, npcs, remove = null) {
     for (const flag of dataFlags) {
       const cell = row.insertCell();
       cell.className = 'center';
-      cell.appendChild(checkbox(npc[flag.field], flag.describe(npc.name)));
+      cell.appendChild(flagBox(npc[flag.field], flag.describe(npc.name), host ? (value) => setFlag(record, npc, flag, value) : null));
     }
     if (remove) removeCell(row, `Remove ${npc.name} from the adds`, () => remove(npc));
   }
@@ -595,9 +715,12 @@ function npcList(title, npcs, remove = null) {
 
 function onEncounterData(data) {
   encounterData = data;
+  const added = data.updatedId == null ? null : encounters.get(data.updatedId);
+  if (added) added.adding = false;
   renderData();
   renderFeatureTabs();
   renderSections();
+  for (const encounter of encounters.values()) fillAction(encounter);
 
   // The blacklist changed: the plugin analyzes everything again; ask for the open one first.
   if (data.reanalyzing && expanded) {
@@ -611,20 +734,31 @@ function onEncounterData(data) {
     return;
   }
 
-  const encounter = encounters.get(data.updatedId);
-  const button = encounter?.row.querySelector('.update-data');
-  if (button) {
-    button.disabled = false;
-    button.textContent = data.error ? 'Update encounters data' : 'Updated';
-  }
   if (data.error) {
     notice(data.error, true);
+    toast(data.error, true);
     return;
   }
   const r = data.result;
   const adds = plural(r.adds, 'add');
-  const detail = r.isNew ? `new encounter, ${adds}` : `${adds}${r.addsAdded ? `, ${r.addsAdded} new` : ''}`;
-  notice(`Encounters data updated: ${r.name} in ${r.zone} (${detail}).`);
+  const text = r.isNew
+    ? `Encounter added: ${r.name} in ${r.zone} (${adds}).`
+    : `Fight added to ${r.name} in ${r.zone} (${adds}${r.addsAdded ? `, ${r.addsAdded} new` : ''}).`;
+  toast(text);
+  // The chosen bosses may not be ones the fight's row is matched by, which then still offers "Add +".
+  notice(added && !recordOf(added) ? `${text} This fight's row can't tell it's recorded, so it still offers "Add +".` : text);
+}
+
+// A short message over the page, wherever it is scrolled to; the notice at the top keeps it after.
+let toastTimer = 0;
+function toast(text, isError) {
+  const box = $('toast');
+  box.textContent = text;
+  box.classList.toggle('error', !!isError);
+  box.hidden = false;
+  box.classList.remove('gone');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.add('gone'), 3500);
 }
 
 $('data-filter').addEventListener('input', renderData);

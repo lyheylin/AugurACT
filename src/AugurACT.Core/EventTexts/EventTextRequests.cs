@@ -28,22 +28,23 @@ namespace AugurACT.Core.EventTexts
             new StoreEdit<EventTextRequest>("add-event-trigger", (r, store, today) =>
             {
                 var trigger = r.Trigger ?? throw new ArgumentException("The page sent no trigger.");
-                switch (store.SaveTrigger(r.Zone, r.Name, r.Entry ?? new EventTextEdit(), trigger, today))
+                var notice = store.SaveTrigger(r.Zone, r.Name, r.Entry ?? new EventTextEdit(), trigger, today) switch
                 {
-                    case EventTextStore.TriggerSaved.AddedWithText: return new StoreEditResult($"Event text and its trigger added to {r.Name}.");
-                    case EventTextStore.TriggerSaved.AlreadyThere: return new StoreEditResult($"{r.Name} already has that trigger.");
-                    default: return new StoreEditResult($"Trigger added to {r.Name}.");
-                }
+                    EventTextStore.TriggerSaved.AddedWithText => $"Event text and its trigger added to {r.Name}.",
+                    EventTextStore.TriggerSaved.AlreadyThere => $"{r.Name} already has that trigger.",
+                    _ => $"Trigger added to {r.Name}.",
+                };
+                return new StoreEditResult(notice) { Import = r.Import ? trigger.Checked() : null };
             }),
-            new StoreEdit<EventTextRequest>("edit-event-trigger", (r, store, today) => new StoreEditResult(
-                store.EditTrigger(
-                    r.Zone,
-                    r.Name,
-                    r.Text,
-                    r.Original ?? throw new ArgumentException("The page sent no trigger to edit."),
-                    r.Trigger ?? throw new ArgumentException("The page sent no trigger."))
+            new StoreEdit<EventTextRequest>("edit-event-trigger", (r, store, today) =>
+            {
+                var original = r.Original ?? throw new ArgumentException("The page sent no trigger to edit.");
+                var trigger = r.Trigger ?? throw new ArgumentException("The page sent no trigger.");
+                var notice = store.EditTrigger(r.Zone, r.Name, r.Text, original, trigger)
                     ? $"Trigger updated in {r.Name}."
-                    : "The trigger was already like that.")),
+                    : "The trigger was already like that.";
+                return new StoreEditResult(notice) { Import = r.Import ? trigger.Checked() : null, ImportReplaces = original };
+            }),
             new StoreEdit<EventTextRequest>("remove-event-trigger", (r, store, today) =>
             {
                 store.RemoveTrigger(r.Zone, r.Name, r.Text, r.Trigger);
@@ -89,6 +90,10 @@ namespace AugurACT.Core.EventTexts
 
         [DataMember(Name = "original")]
         public EventTrigger? Original { get; set; }
+
+        // For "add-event-trigger" and "edit-event-trigger": also add the trigger to ACT once saved.
+        [DataMember(Name = "import")]
+        public bool Import { get; set; }
 
         // For "move-event-text": -1 moves the text up a place, 1 down.
         [DataMember(Name = "offset")]

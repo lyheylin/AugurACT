@@ -240,8 +240,8 @@
   function fillEncounters(chosen, matches) {
     const count = encounterOptions(field('text-encounter'), chosen, matches?.[0]?.zone);
     field('text-encounter-hint').textContent = count
-      ? (chosen || !matches ? '' : 'This fight’s encounter isn’t in the encounters data yet. Use "Update encounters data" first, or choose one.')
-      : 'No encounters recorded yet. Use "Update encounters data" on a fight first.';
+      ? (chosen || !matches ? '' : 'This fight’s encounter isn’t in the encounters data yet. Use "Add +" on its row first, or choose one.')
+      : 'No encounters recorded yet. Use "Add +" on a fight first.';
   }
 
   // options: { mode: 'add' | 'edit' | 'blacklist', group?, kind?, text?, record?, entry?, encounter?, summary? }
