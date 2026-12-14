@@ -204,14 +204,42 @@ variable class or number, and each repeating group's interval and variation (`ST
 
 Separate from the catalog above, the plugin keeps the user's own record of encounters in
 `%APPDATA%\Advanced Combat Tracker\Config\AugurACT.encounters.json`. An encounter is added when the user clicks
-"Add +" on an ACT fight and confirms its main NPCs; a fight whose encounter is already recorded shows
-"View encounter →" instead.
+"Add +" on an ACT fight and confirms its main NPCs, with "Add" (to Unorganized) or, once there are folders,
+"Add to" a chosen folder; a fight whose encounter is already recorded shows "View encounter →" instead.
 
 - **An encounter is its zone plus its set of main NPCs** (bosses). Several can be chosen for bosses fought
   together. Recording another fight with the same zone and bosses adds to that encounter.
+- **Folders organize encounters** (`folders` in the file, in the user's order; each encounter's `places` lists the
+  folders it is in, with `""` for Unorganized, where new encounters go). A folder is only organization, like an
+  expansion: an encounter is still its zone and bosses, unique in the file, and every place it shows in is the same
+  record, so a change shows everywhere. "Create folder +" at the top of the Encounters data tab makes one; Rename,
+  the arrows and the red cross on its head rename, order and delete it (encounters only in a deleted folder go to
+  Unorganized). "Move / Copy" on an encounter, or on a zone's head for all of that zone's encounters in that
+  place, puts them in another folder or Unorganized: moving takes them out of where they were, copying leaves them
+  there too. The red cross on an encounter in several places asks whether to remove it from this place only or
+  everywhere; in only one place, it removes the encounter from the file. Files from before folders load with every
+  encounter in Unorganized.
+- **Export and import** (top of the Encounters data tab). Export picks folders, zones and encounters in a tree
+  (each level's box checks everything under it, and Everything checks all) and a name, and saves a `.aug` file:
+  the encounters data's JSON with `"format": "AugurACT encounters export"` and a version, the export's name and
+  date, and the images its buffs and detrimentals use (base64), so it works on another PC. An encounter in
+  several folders is exported only in the folders it was checked in. The event text blacklist isn't exported.
+  Import loads a `.aug` and replaces the folders and encounters with its own (the blacklist stays); what was there
+  is first saved as `AugurACT.before-import.aug` next to the encounters data (in ACT's Config folder), images and
+  empty folders included. The import's notice shows that path and a "revert" button, which puts it back
+  straight away; importing that file does too.
+  **Import from** adds chosen encounters from a `.aug` instead of replacing everything: after the file is picked,
+  the same kind of tree (all unchecked) chooses what to add, each in the folders it's checked in. Folders that
+  don't exist yet are made (matched ignoring case). An encounter already there (same zone and bosses) is replaced
+  by the export's and also stays in the folders it was in; those are listed to confirm (or go back, or cancel)
+  before anything changes. The data before it is saved and "revert" undoes it, as for an import.
 - **Zones are listed alphabetically; a zone's encounters in the user's order**, new ones last. On the Encounters
   data tab, the arrows at the end of an encounter's row move it up or down within its zone (not while
-  filtering), and the red cross after them removes the encounter, with everything recorded for it, after asking.
+  filtering). The order is the same in every place; in a folder, the arrows move it past the next encounter of the
+  zone shown there. Everything with arrows (encounters, folders, event texts, buffs and detrimentals) also has a
+  grab bar beside them to drag it to its place in its own list; let go anywhere else and it goes back. An
+  encounter dragged onto another folder (or Unorganized) moves there. A zone's head has a grab bar too, but zones
+  stay alphabetical: dragging one onto another folder moves all its encounters in that place there.
 - **Every other NPC in the fight is an add**, listed under the encounter. The red cross at the end of its row
   removes one; a later fight it shows up in records it again.
 - **Each NPC carries its own mechanic flags.** Today that is only `releasesBarrage`: yes once any recorded fight

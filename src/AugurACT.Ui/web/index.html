@@ -41,8 +41,14 @@
   </section>
 
   <section id="data-view" role="tabpanel" aria-labelledby="tab-data" hidden>
+    <div class="data-tools host-only" hidden>
+      <button type="button" id="data-export" title="Save chosen folders and encounters to a .aug file">Export…</button>
+      <span class="pop-wrap"><button type="button" id="data-import" title="Replace the encounters data with a .aug file">Import…</button></span>
+      <span class="pop-wrap"><button type="button" id="data-import-from" title="Add chosen encounters from a .aug file">Import from…</button></span>
+    </div>
     <div class="data-head">
       <input id="data-filter" type="search" placeholder="Filter by encounter or zone" aria-label="Filter encounters">
+      <div id="data-create"></div>
     </div>
     <p id="data-path" class="muted hint"></p>
     <p id="data-empty" class="muted">No encounters recorded yet. Use "Add +" on a fight in the Encounters tab.</p>
@@ -59,7 +65,50 @@
       <p id="update-preview" class="preview"></p>
       <div class="dialog-buttons">
         <button type="submit" value="cancel" formnovalidate>Cancel</button>
-        <button type="submit" value="save" id="update-save" class="primary" disabled>Add</button>
+        <span id="update-folder-row" class="add-to" hidden>
+          <button type="submit" value="add-to" id="update-add-to" disabled title="Add it to the chosen folder instead of Unorganized">Add to</button>
+          <select id="update-folder" aria-label="Folder to add it to"></select>
+        </span>
+        <button type="submit" value="save" id="update-save" class="primary" disabled title="Add it to Unorganized">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <form method="dialog">
+      <h2 id="export-title">Export encounters data</h2>
+      <label class="text-field"><span>Name</span>
+        <input id="export-name" type="text" spellcheck="false" autocomplete="off">
+      </label>
+      <p class="muted hint">Choose what to export. An encounter in several folders is exported only in the folders it’s checked in.</p>
+      <label class="export-all"><input type="checkbox" id="export-all"> <strong>Everything</strong></label>
+      <ul id="export-tree" class="export-tree"></ul>
+      <p id="export-count" class="muted" role="status"></p>
+      <div class="dialog-buttons">
+        <button type="submit" value="cancel" formnovalidate>Cancel</button>
+        <button type="submit" value="export" id="export-save" class="primary">Export…</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="pick-dialog" aria-labelledby="pick-title">
+    <form method="dialog">
+      <h2 id="pick-title">Add encounters from an export</h2>
+      <p id="pick-source" class="muted hint"></p>
+      <div id="pick-choose">
+        <p class="muted hint">Choose the encounters to add. Folders you don’t have are made; encounters you already have (same zone and bosses) are replaced by the export’s.</p>
+        <label class="export-all"><input type="checkbox" id="pick-all"> <strong>Everything</strong></label>
+        <ul id="pick-tree" class="export-tree"></ul>
+        <p id="pick-count" class="muted" role="status"></p>
+      </div>
+      <div id="pick-confirm" hidden>
+        <p>These encounters are already in your encounters data. Replace encounters?</p>
+        <ul id="pick-replaced" class="pick-replaced"></ul>
+      </div>
+      <div class="dialog-buttons">
+        <button type="submit" value="cancel" formnovalidate>Cancel</button>
+        <button type="button" id="pick-back" hidden>Back</button>
+        <button type="submit" value="add" id="pick-add" class="primary">Add</button>
       </div>
     </form>
   </dialog>

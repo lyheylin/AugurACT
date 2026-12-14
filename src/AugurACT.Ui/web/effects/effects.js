@@ -34,8 +34,10 @@
 
     const table = make('table', 'fx-table');
     const body = table.createTBody();
+    const units = []; // each effect's row, for dragging
     for (const [index, effect] of effects.entries()) {
       const row = body.insertRow();
+      units.push([row]);
       row.insertCell().appendChild(iconOf(effect.icon, 'fx-icon'));
 
       const main = row.insertCell();
@@ -68,7 +70,8 @@
       const order = row.insertCell();
       order.className = 'order-cell';
       order.appendChild(orderButtons(index, effects.length,
-        (offset) => ctx().send({ type: 'move-effect', zone: record.zone, name: record.name, effect: effect.name, offset }), 'this effect'));
+        (offset) => ctx().send({ type: 'move-effect', zone: record.zone, name: record.name, effect: effect.name, offset }), 'this effect',
+        { units: () => units }));
       removeCell(row, `Remove ${effect.name} from ${record.name}`, () => {
         if (confirm(`Remove ${effect.name} from ${record.name}?`)) ctx().send({ type: 'remove-effect', zone: record.zone, name: record.name, effect: effect.name });
       });

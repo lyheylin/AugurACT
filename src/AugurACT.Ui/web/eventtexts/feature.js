@@ -66,6 +66,7 @@
       for (const [text, cls] of [['Kind'], ['Text'], ['Timer', 'num'], [''], ...(ordered ? [['']] : []), ['']]) head.appendChild(make('th', cls, text));
     }
     const body = table.createTBody();
+    const units = []; // each entry's row and its triggers' rows, for dragging
     for (const [index, entry] of entries.entries()) {
       const row = body.insertRow();
       row.insertCell().appendChild(kindTag(entry.kind));
@@ -86,10 +87,11 @@
       // Rows under the entry (its triggers) line up with its own, and leave the arrows' column empty.
       const before = body.rows.length;
       children?.(body, entry, row.cells.length);
+      units.push([row, ...[...body.rows].slice(before)]);
       if (ordered) {
         const order = row.insertCell();
         order.className = 'order-cell';
-        order.appendChild(orderButtons(index, entries.length, (offset) => move(entry, offset), 'this text'));
+        order.appendChild(orderButtons(index, entries.length, (offset) => move(entry, offset), 'this text', { units: () => units }));
         for (const child of [...body.rows].slice(before)) child.insertCell(child.cells.length - 1);
       }
       const [removeTitle, removeRun] = (ctx()?.host && remove?.(entry)) || [];

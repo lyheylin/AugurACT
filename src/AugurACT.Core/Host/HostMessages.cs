@@ -31,6 +31,19 @@ namespace AugurACT.Core.Host
         // icon and text read. Answered with "effect-image".
         public const string AddEffectImage = "add-effect-image";
 
+        // Export the picked encounters to a .aug file the user chooses, or replace the encounters data with one
+        // (EncounterExport). Export answers with a "notice", import with "encounter-data".
+        public const string ExportData = "export-data";
+        public const string ImportData = "import-data";
+
+        // Puts back the encounters data saved before the last import. Answered with "encounter-data".
+        public const string RevertImport = "revert-import";
+
+        // "Import from": the user picks a .aug file, answered with "import-pick" (its encounters, to choose from);
+        // then "merge-import" (its token and the picks) adds them, answered with "encounter-data".
+        public const string ImportFrom = "import-from";
+        public const string MergeImport = "merge-import";
+
         // Requests that edit the encounters data are listed in StoreEditSet.
 
         public static string ToJson<T>(T message)
@@ -76,6 +89,21 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "bosses")]
         public List<string>? Bosses { get; set; }
 
+        // For "export-data": the export's name, and the encounters picked, each in the place it was picked in.
+        [DataMember(Name = "name")]
+        public string? Name { get; set; }
+
+        [DataMember(Name = "picks")]
+        public List<ExportPick>? Picks { get; set; }
+
+        // For "merge-import": the token of the "import-pick" it answers.
+        [DataMember(Name = "token")]
+        public string? Token { get; set; }
+
+        // For "update-encounter": the folder to add it to instead of Unorganized, if any.
+        [DataMember(Name = "folder")]
+        public string? Folder { get; set; }
+
         // For "copy-trigger" and "import-trigger".
         [DataMember(Name = "trigger")]
         public EventTrigger? Trigger { get; set; }
@@ -90,6 +118,33 @@ namespace AugurACT.Core.Host
 
         [DataMember(Name = "asIcon")]
         public bool AsIcon { get; set; }
+    }
+
+    // A .aug file opened for "Import from": its encounters and folders for the page to pick from. The token names
+    // it in the "merge-import" that follows.
+    [DataContract]
+    public sealed class ImportPickMessage
+    {
+        [DataMember(Name = "type", Order = 0)]
+        public string Type { get; private set; } = "import-pick";
+
+        [DataMember(Name = "token", Order = 1)]
+        public string Token { get; set; } = "";
+
+        [DataMember(Name = "file", Order = 2)]
+        public string? File { get; set; }
+
+        [DataMember(Name = "name", Order = 3)]
+        public string? Name { get; set; }
+
+        [DataMember(Name = "exported", Order = 4)]
+        public string? Exported { get; set; }
+
+        [DataMember(Name = "folders", Order = 5)]
+        public List<string> Folders { get; set; } = new List<string>();
+
+        [DataMember(Name = "encounters", Order = 6)]
+        public List<EncounterRecord> Encounters { get; set; } = new List<EncounterRecord>();
     }
 
     // What became of an "add-effect-image": the saved image's file name, and for a screenshot the icon found in it
@@ -308,11 +363,20 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "reanalyzing", Order = 8, EmitDefaultValue = false)]
         public bool Reanalyzing { get; set; }
 
+        // True after an import, which "revert-import" can undo.
+        [DataMember(Name = "revertable", Order = 10, EmitDefaultValue = false)]
+        public bool Revertable { get; set; }
+
+        // The encounters data's folders, in the user's order (EncounterFolders).
+        [DataMember(Name = "folders", Order = 9)]
+        public List<string> Folders { get; set; } = new List<string>();
+
         // Everything the page shows from the store. Data a feature adds to EncounterStore goes here too.
         public EncounterDataMessage With(EncounterStore store)
         {
             Encounters = store.Encounters;
             Blacklist = store.Blacklist;
+            Folders = store.Folders;
             return this;
         }
     }

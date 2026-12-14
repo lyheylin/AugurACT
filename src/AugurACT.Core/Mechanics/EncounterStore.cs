@@ -24,6 +24,10 @@ namespace AugurACT.Core.Mechanics
         [DataMember(Name = "eventTextBlacklist", Order = 1)]
         public List<EventTextRecord> Blacklist { get; set; } = new List<EventTextRecord>();
 
+        // The user's folders, in their order (EncounterFolders).
+        [DataMember(Name = "folders", Order = 2)]
+        public List<string> Folders { get; set; } = new List<string>();
+
         public static EncounterStore Load(string path)
         {
             if (!File.Exists(path))
@@ -36,6 +40,7 @@ namespace AugurACT.Core.Mechanics
                 var store = (EncounterStore)new DataContractJsonSerializer(typeof(EncounterStore)).ReadObject(stream);
                 store.Encounters ??= new List<EncounterRecord>();
                 store.Blacklist ??= new List<EventTextRecord>();
+                store.Folders ??= new List<string>();
                 foreach (var encounter in store.Encounters)
                 {
                     encounter.Bosses ??= new List<NpcRecord>();
@@ -59,30 +64,48 @@ namespace AugurACT.Core.Mechanics
                     }
                 }
 
+                EncounterFolders.Normalize(store);
                 store.Sort();
                 return store;
             }
         }
 
-        // Written to a temporary file first, so a crash mid-write can't lose what was already recorded.
+        // Sorted, then written safely (WriteFile).
         public void Save(string path)
         {
             Sort();
-            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
+            WriteFile(path, ToJson(this));
+        }
 
-            string text;
+        // The file format: indented JSON, slashes unescaped, ending in a newline.
+        internal static string ToJson<T>(T value)
+        {
             using (var stream = new MemoryStream())
             {
                 using (var writer = JsonReaderWriterFactory.CreateJsonWriter(stream, Encoding.UTF8, false, true, "  "))
                 {
-                    new DataContractJsonSerializer(typeof(EncounterStore)).WriteObject(writer, this);
+                    new DataContractJsonSerializer(typeof(T)).WriteObject(writer, value);
                 }
 
-                text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\\/", "/") + "\n";
+                return Encoding.UTF8.GetString(stream.ToArray()).Replace("\\/", "/") + "\n";
+            }
+        }
+
+        internal static T FromJson<T>(string text)
+        {
+            using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(text)))
+            {
+                return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+            }
+        }
+
+        // Written to a temporary file first, so a crash mid-write can't lose what was already there.
+        public static void WriteFile(string path, string text)
+        {
+            var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
             }
 
             var temp = path + ".tmp";
@@ -97,15 +120,18 @@ namespace AugurACT.Core.Mechanics
             }
         }
 
-        // Records one ACT fight under the encounter its bosses and zone identify. Mechanic flags only ever turn
-        // on: a fight without a barrage release doesn't clear what an earlier one showed.
+        // Records one ACT fight under the encounter its bosses and zone identify. A new encounter goes in folder, or
+        // with none in Unorganized; one already recorded is also put in folder, staying where it was. Mechanic flags
+        // only ever turn on: a fight without a barrage release doesn't clear what an earlier one showed.
         public EncounterUpdateResult Update(
             string? zone,
             IEnumerable<string> bosses,
             IEnumerable<string> adds,
             IEnumerable<BarrageCast> casts,
-            DateTime today)
+            DateTime today,
+            string? folder = null)
         {
+            var place = folder == null ? EncounterFolders.Unorganized : EncounterFolders.FolderName(this, folder);
             var bossNames = Clean(bosses);
             if (bossNames.Count == 0)
             {
@@ -119,11 +145,15 @@ namespace AugurACT.Core.Mechanics
             var day = today.ToString("yyyy-MM-dd");
 
             var encounter = Find(zone, bossNames);
-            var result = new EncounterUpdateResult { IsNew = encounter == null };
+            var result = new EncounterUpdateResult { IsNew = encounter == null, Folder = folder == null ? null : place };
             if (encounter == null)
             {
-                encounter = new EncounterRecord { Zone = ZoneName(zone), FirstRecorded = day };
+                encounter = new EncounterRecord { Zone = ZoneName(zone), FirstRecorded = day, Places = { place } };
                 Encounters.Add(encounter);
+            }
+            else if (!encounter.Places.Contains(place))
+            {
+                encounter.Places.Add(place);
             }
 
             foreach (var name in bossNames)
@@ -197,11 +227,14 @@ namespace AugurACT.Core.Mechanics
         }
 
         // Moves an encounter by offset places (-1 is up) among the encounters of its own zone, stopping at either
-        // end of the zone. False when it didn't move.
-        public bool MoveEncounter(string? zone, string? name, int offset)
+        // end of the zone. With a place (a folder, or "" for Unorganized), only the zone's encounters shown there
+        // count, so it moves past the next one listed there. The order is the same in every place. False when it
+        // didn't move.
+        public bool MoveEncounter(string? zone, string? name, int offset, string? place = null)
         {
             var encounter = FindByName(zone, name) ?? throw new ArgumentException("That encounter isn't in the encounters data.");
-            var inZone = Encounters.Where(e => string.Equals(e.Zone, encounter.Zone, StringComparison.OrdinalIgnoreCase)).ToList();
+            var inZone = Encounters.Where(e => string.Equals(e.Zone, encounter.Zone, StringComparison.OrdinalIgnoreCase)
+                && (place == null || e.Places.Contains(place))).ToList();
             var places = inZone.Select(e => Encounters.IndexOf(e)).ToList();
             if (!ListOrder.Move(inZone, e => e == encounter, offset))
             {
@@ -263,6 +296,10 @@ namespace AugurACT.Core.Mechanics
         // Buffs and detrimentals the user recorded by hand, with their tooltips, screenshots and notes.
         [DataMember(Name = "effects", Order = 8)]
         public List<EffectRecord> Effects { get; set; } = new List<EffectRecord>();
+
+        // The folders it is in, with "" for Unorganized; never empty (EncounterFolders).
+        [DataMember(Name = "places", Order = 9)]
+        public List<string> Places { get; set; } = new List<string>();
     }
 
     // One NPC and what is known about its mechanics. More mechanics will add fields here.
@@ -296,5 +333,9 @@ namespace AugurACT.Core.Mechanics
         // Adds not recorded for this encounter before.
         [DataMember(Name = "addsAdded", Order = 4)]
         public int AddsAdded { get; set; }
+
+        // The folder it was added to, when one was chosen.
+        [DataMember(Name = "folder", Order = 5, EmitDefaultValue = false)]
+        public string? Folder { get; set; }
     }
 }

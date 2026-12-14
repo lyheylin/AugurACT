@@ -41,9 +41,37 @@ button:hover:not(:disabled) { background: var(--hover); }
 
 /* Up / down arrows that order a list by hand (AugurUtil.orderButtons). */
 .order { display: inline-flex; flex-direction: column; gap: 1px; vertical-align: middle; }
-.order button { width: 18px; height: 11px; padding: 0; font-size: 7px; line-height: 1; border-radius: 2px; }
+.order button { position: relative; display: block; width: 18px; height: 12px; padding: 0; border-radius: 2px; }
+.order button::before { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  border-left: 4px solid transparent; border-right: 4px solid transparent; }
+.order button.order-up::before { border-bottom: 5px solid currentColor; }
+.order button.order-down::before { border-top: 5px solid currentColor; }
 .order button:disabled { opacity: 0.35; cursor: default; }
 td.order-cell { width: 1px; padding-left: 2px; vertical-align: middle; }
+.order-controls { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
+
+/* Dragging to order (AugurUtil.dragToOrder): a grab bar of three lines; the dragged item floats over the list, the
+   others slide aside, and the highlighted slot is where it lands. Faint means letting go puts it back. */
+.drag-handle { display: inline-block; flex: none; width: 14px; height: 16px; border-radius: 3px; cursor: grab; touch-action: none;
+  background:
+    linear-gradient(var(--muted), var(--muted)) 2px 5px / 10px 1px no-repeat,
+    linear-gradient(var(--muted), var(--muted)) 2px 8px / 10px 1px no-repeat,
+    linear-gradient(var(--muted), var(--muted)) 2px 11px / 10px 1px no-repeat; }
+.drag-handle:hover {
+  background:
+    linear-gradient(var(--fg), var(--fg)) 2px 5px / 10px 1px no-repeat,
+    linear-gradient(var(--fg), var(--fg)) 2px 8px / 10px 1px no-repeat,
+    linear-gradient(var(--fg), var(--fg)) 2px 11px / 10px 1px no-repeat,
+    var(--hover); }
+body.dragging-now, body.dragging-now * { cursor: grabbing !important; user-select: none; }
+.drag-item { position: relative; z-index: 6; background: var(--bg); box-shadow: 0 4px 16px rgb(0 0 0 / 0.28); }
+tr.drag-item > td { background: var(--bg); }
+.drag-item.drag-out { opacity: 0.35; }
+.drag-shifting { transition: transform 0.15s ease; }
+.drag-slot { position: absolute; z-index: 4; box-sizing: border-box; pointer-events: none;
+  border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.data-folder.drop-target { outline: 3px solid var(--accent); outline-offset: 1px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
 button:disabled { color: var(--muted); cursor: default; }
 button:focus-visible, tr.encounter:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -58,6 +86,7 @@ td.remove-cell { width: 1px; padding-left: 2px; padding-right: 4px; text-align: 
 .tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--rule); font-weight: 600; }
 #refresh { margin-left: auto; }
 .notice { margin: 0 0 10px; padding: 6px 10px; border-radius: 4px; background: var(--selected); }
+.notice-action { margin-left: 6px; padding: 1px 10px; font-size: 12px; }
 .notice.error { background: transparent; border: 1px solid var(--error); color: var(--error); }
 
 /* Encounter list */
@@ -151,11 +180,44 @@ button.link { border: 0; background: transparent; padding: 0; color: var(--accen
 button.link:hover:not(:disabled) { background: transparent; }
 
 /* Encounters data */
+.data-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.data-tools .pop-wrap { display: inline-block; }
+#export-dialog, #pick-dialog { width: min(560px, calc(100vw - 32px)); }
+.pick-replaced { max-height: 40vh; overflow: auto; margin: 0 0 8px; padding: 4px 6px 4px 22px; border: 1px solid var(--rule); border-radius: 4px; }
+.pick-replaced .pick-zone { font-weight: 600; }
+.pick-replaced ul { margin: 0 0 4px; padding-left: 22px; font-weight: normal; }
+.export-all { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.export-tree, .export-tree ul { list-style: none; margin: 0; padding: 0; }
+.export-tree { max-height: 50vh; overflow: auto; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 4px; }
+.export-tree ul { padding-left: 22px; }
+.export-tree label { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.export-tree .export-folder > label { font-weight: 600; }
+.export-tree .export-zone > label { color: var(--muted); font-weight: 600; }
+.export-tree input, .export-all input { margin: 0; accent-color: var(--accent); }
 .data-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 4px; }
 #data-filter { font: inherit; padding: 3px 8px; min-width: 260px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--fg); }
-.data-zone { margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 4px; }
-.data-zone > summary { cursor: pointer; padding: 5px 10px; background: var(--panel); font-weight: 600; }
-.data-zone > summary .muted { font-weight: normal; }
+/* Folders (the user's own, and Unorganized) hold zones; zones hold encounters. Both fold. */
+.data-section { margin: 0 0 10px; border: 1px solid var(--rule); border-radius: 4px; }
+.section-head { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; background: var(--panel); }
+.data-section.closed > .section-head { border-radius: 4px; }
+button.section-toggle { flex: 1; display: flex; align-items: baseline; min-width: 0; padding: 3px 6px; border: 0; background: transparent;
+  text-align: left; font-weight: 600; }
+button.section-toggle:hover:not(:disabled) { background: transparent; }
+.section-toggle .muted { font-weight: normal; white-space: pre; }
+.data-section.closed .section-toggle .caret::before { content: "\25B8"; }
+.section-toggle .caret::before { content: "\25BE"; }
+.data-folder { border-color: var(--accent); }
+.data-folder > .section-head { padding: 4px 8px 4px 2px; font-size: 15px; }
+.data-folder.unorganized { border-color: var(--rule); }
+.data-folder > .section-body { padding: 8px 8px 0; }
+.data-folder > .section-body > .hint { margin: 0 0 8px; }
+.section-head .order { margin: 0 2px; }
+.section-head button:not(.section-toggle):not(.remove-x) { padding: 1px 8px; font-size: 12px; font-weight: normal; }
+.section-head .order button.order-up, .section-head .order button.order-down { padding: 0; } /* not the head buttons' padding */
+.section-head .name-form { flex: 1; padding: 2px 0 2px 8px; }
+button.create-folder { padding: 5px 14px; font-weight: 600; }
+.name-form { display: flex; align-items: center; gap: 6px; }
+.name-form input { min-width: 220px; }
 .data-table th, .npc-list th { position: static; background: transparent; color: var(--muted); font-weight: 600; font-size: 12px; }
 .data-table > thead th:first-child { width: 55%; }
 .data-table tr.record { cursor: pointer; }
@@ -169,10 +231,16 @@ button.link:hover:not(:disabled) { background: transparent; }
 .flag-box.yes, button.flag-box.yes:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .flag-box.no, button.flag-box.no:hover:not(:disabled) { background: var(--error); border-color: var(--error); }
 button.flag-box:hover:not(:disabled) { filter: brightness(1.15); }
-.flag-confirm { position: absolute; z-index: 5; left: calc(100% + 6px); top: 50%; transform: translateY(-50%);
-  display: flex; align-items: center; gap: 6px; padding: 4px 6px; white-space: nowrap; font-size: 12px; font-weight: normal;
-  background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
-.flag-confirm button { padding: 1px 8px; font-size: 12px; }
+
+/* A question and its buttons beside the control that asked (popover() in app.js). */
+.pop-anchor { position: relative; }
+.place, .remove-wrap { display: inline-block; }
+.pop { position: absolute; z-index: 5; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px; white-space: nowrap; font-size: 12px; font-weight: normal; color: var(--fg);
+  text-align: left; background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.pop-right { left: calc(100% + 6px); }
+.pop-left { right: calc(100% + 6px); }
+.pop button, .pop select { padding: 1px 8px; font-size: 12px; }
 
 .data-table tr.record.flash { animation: record-flash 1.6s ease-out; }
 @keyframes record-flash { from { background: var(--accent); color: var(--bg); } }
@@ -187,7 +255,6 @@ tr.record-detail > td { padding: 2px 8px 10px calc(8px + 1.1em); white-space: no
 .npc-list table { width: auto; min-width: 260px; }
 .npc-list td { padding: 2px 8px; }
 .npc-list td:first-child { white-space: normal; width: 100%; }
-.data-table input, .npc-list input { margin: 0; vertical-align: middle; accent-color: var(--check); cursor: default; }
 
 /* Update dialog */
 dialog { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--fg); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25); }
@@ -204,6 +271,10 @@ dialog p { margin: 0; }
 .choice-list .muted { font-size: 12px; font-variant-numeric: tabular-nums; }
 .preview { font-size: 12px; color: var(--muted); min-height: 1.4em; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.add-to { display: inline-flex; }
+.add-to button { border-radius: 4px 0 0 4px; }
+.add-to select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-left: 0; border-radius: 0 4px 4px 0; max-width: 220px;
+  background: var(--panel); color: var(--fg); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
 button.primary:disabled { background: var(--panel); border-color: var(--rule); color: var(--muted); }

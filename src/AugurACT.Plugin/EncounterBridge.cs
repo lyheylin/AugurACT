@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Windows.Forms;
 using Advanced_Combat_Tracker;
 using AugurACT.Core.Effects;
 using AugurACT.Core.Encounters;
@@ -33,6 +34,9 @@ namespace AugurACT.Plugin
         private EncounterStore? store;
         private ScanOptions? scanOptions;
         private bool stopping;
+        // The file "Import from" opened, until its "merge-import" arrives. Worker thread only.
+        private string? pendingToken;
+        private string? pendingText;
 
         public EncounterBridge(Action<string> post, Action<string> setStatus, string storePath, EffectImages images)
         {
@@ -70,7 +74,8 @@ namespace AugurACT.Plugin
                 case HostMessages.UpdateEncounter when request.Id != null:
                     var updateId = request.Id;
                     var bosses = request.Bosses ?? new List<string>();
-                    Enqueue(() => UpdateEncounter(updateId, bosses), urgent: true);
+                    var folder = request.Folder;
+                    Enqueue(() => UpdateEncounter(updateId, bosses, folder), urgent: true);
                     break;
                 // On the UI thread: the clipboard and ACT's trigger list belong to it.
                 case HostMessages.CopyTrigger:
@@ -78,6 +83,26 @@ namespace AugurACT.Plugin
                     break;
                 case HostMessages.ImportTrigger:
                     post(HostMessages.ToJson(ActTriggers.Import(request.Trigger)));
+                    break;
+                // Built on the worker thread, which owns the store; the file dialogs run on the UI thread.
+                case HostMessages.ExportData:
+                    var exportName = request.Name;
+                    var picks = request.Picks ?? new List<ExportPick>();
+                    Enqueue(() => Export(exportName, picks), urgent: true);
+                    break;
+                case HostMessages.ImportData:
+                    ChooseImport(from: false);
+                    break;
+                case HostMessages.RevertImport:
+                    Enqueue(RevertImport, urgent: true);
+                    break;
+                case HostMessages.ImportFrom:
+                    ChooseImport(from: true);
+                    break;
+                case HostMessages.MergeImport:
+                    var token = request.Token;
+                    var mergePicks = request.Picks ?? new List<ExportPick>();
+                    Enqueue(() => MergeImport(token, mergePicks), urgent: true);
                     break;
                 // OCR blocks, so it runs on the worker thread with the user's other requests.
                 case HostMessages.AddEffectImage:
@@ -268,7 +293,7 @@ namespace AugurACT.Plugin
             post(HostMessages.ToJson(message));
         }
 
-        private void UpdateEncounter(string id, List<string> bosses)
+        private void UpdateEncounter(string id, List<string> bosses, string? folder)
         {
             var message = new EncounterDataMessage { UpdatedId = id, Path = storePath };
             try
@@ -287,10 +312,15 @@ namespace AugurACT.Plugin
                 {
                     var npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages).Select(n => n.Name);
                     var current = Store();
-                    message.Result = current.Update(encounter.ZoneName, bosses, npcs, summary.Barrages, DateTime.Now);
+                    message.Result = current.Update(encounter.ZoneName, bosses, npcs, summary.Barrages, DateTime.Now, folder);
                     current.Save(storePath);
                     setStatus(message.Result.IsNew ? $"Encounter added: {message.Result.Name}" : $"Fight added to {message.Result.Name}");
                 }
+            }
+            catch (ArgumentException ex)
+            {
+                // Like a folder deleted since the dialog opened.
+                message.Error = ex.Message;
             }
             catch (Exception ex)
             {
@@ -377,6 +407,251 @@ namespace AugurACT.Plugin
             }
 
             post(HostMessages.ToJson(message));
+        }
+
+        // ---- export and import (.aug files, EncounterExport) ----
+
+        private void Export(string? name, List<ExportPick> picks)
+        {
+            EncounterExport export;
+            string json;
+            try
+            {
+                export = EncounterExport.Create(Store(), picks, name, DateTime.Now, ReadImage);
+                json = export.ToJson();
+            }
+            catch (Exception ex)
+            {
+                // Like an image file that can't be read.
+                post(HostMessages.ToJson(new NoticeMessage { Text = ex is ArgumentException ? ex.Message : "Exporting failed: " + ex.Message, Error = true }));
+                return;
+            }
+
+            OnUiThread(() =>
+            {
+                using (var dialog = new SaveFileDialog
+                {
+                    Title = "Export encounters data",
+                    Filter = "AugurACT export (*.aug)|*.aug",
+                    DefaultExt = "aug",
+                    AddExtension = true,
+                    FileName = FileNameOf(export.Name!) + EncounterExport.Extension,
+                })
+                {
+                    if (dialog.ShowDialog(ActGlobals.oFormActMain) != DialogResult.OK)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        File.WriteAllText(dialog.FileName, json);
+                        var count = export.Encounters.Count;
+                        post(HostMessages.ToJson(new NoticeMessage
+                        {
+                            Text = $"Exported {Words.Count(count, "encounter")} to {dialog.FileName}.",
+                        }));
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        post(HostMessages.ToJson(new NoticeMessage { Text = "Couldn't write the export: " + ex.Message, Error = true }));
+                    }
+                }
+            });
+        }
+
+        // On the UI thread (the page's message arrives there): the user picks the file, then the worker imports it,
+        // or for "Import from" reads it for the page to pick from.
+        private void ChooseImport(bool from)
+        {
+            string path;
+            string text;
+            using (var dialog = new OpenFileDialog
+            {
+                Title = from ? "Add encounters from an export" : "Import encounters data",
+                Filter = "AugurACT export (*.aug)|*.aug",
+                CheckFileExists = true,
+            })
+            {
+                if (dialog.ShowDialog(ActGlobals.oFormActMain) != DialogResult.OK)
+                {
+                    return;
+                }
+
+                path = dialog.FileName;
+            }
+
+            try
+            {
+                text = File.ReadAllText(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                post(HostMessages.ToJson(new NoticeMessage { Text = "Couldn't read that file: " + ex.Message, Error = true }));
+                return;
+            }
+
+            if (from)
+            {
+                Enqueue(() => OfferImport(path, text), urgent: true);
+            }
+            else
+            {
+                Enqueue(() => Import(path, text), urgent: true);
+            }
+        }
+
+        private void OfferImport(string path, string text)
+        {
+            try
+            {
+                var export = EncounterExport.Parse(text);
+                pendingToken = Guid.NewGuid().ToString("N");
+                pendingText = text;
+                post(HostMessages.ToJson(new ImportPickMessage
+                {
+                    Token = pendingToken,
+                    File = path,
+                    Name = export.Name,
+                    Exported = export.Exported,
+                    Folders = export.Folders,
+                    Encounters = export.Encounters,
+                }));
+            }
+            catch (ArgumentException ex)
+            {
+                post(HostMessages.ToJson(new NoticeMessage { Text = ex.Message, Error = true }));
+            }
+        }
+
+        // Adds the picked encounters of the file "Import from" opened, after saving the current data as for an
+        // import, so "revert" undoes it too.
+        private void MergeImport(string? token, List<ExportPick> picks) => ChangeData("Adding the encounters failed", message =>
+        {
+            if (token == null || token != pendingToken || pendingText == null)
+            {
+                throw new ArgumentException("Choose the file again: the one picked from is no longer open.");
+            }
+
+            var export = EncounterExport.Parse(pendingText);
+            var current = Store();
+            var backup = Backup(current);
+            var result = export.MergeInto(current, picks, images.Save);
+            EncounterStore.WriteFile(BackupPath, backup);
+            current.Save(storePath);
+            store = null;
+            pendingToken = pendingText = null;
+
+            var parts = new List<string>();
+            if (result.Added.Count > 0)
+            {
+                parts.Add($"{result.Added.Count} added");
+            }
+
+            if (result.Replaced.Count > 0)
+            {
+                parts.Add($"{result.Replaced.Count} replaced");
+            }
+
+            if (result.FoldersCreated > 0)
+            {
+                parts.Add($"{Words.Count(result.FoldersCreated, "new folder")}");
+            }
+
+            message.Notice = $"Encounters from {export.Name}: {string.Join(", ", parts)}. The data before it is saved in {BackupPath}.";
+            message.Revertable = true;
+            setStatus("Encounters imported");
+        });
+
+        // All of the encounters data as it was before the last import, with its images.
+        private string BackupPath => Path.Combine(Path.GetDirectoryName(storePath) ?? "", "AugurACT.before-import" + EncounterExport.Extension);
+
+        // All of current as an export, for BackupPath.
+        private string Backup(EncounterStore current) =>
+            EncounterExport.Create(current, null, "Before import " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"), DateTime.Now, ReadImage).ToJson();
+
+        // Replaces the encounters data with the export's, after saving all of the current data (with its images)
+        // as an export (BackupPath), which "revert" or importing that file brings back.
+        private void Import(string path, string text) => ChangeData("Importing failed", message =>
+        {
+            var export = EncounterExport.Parse(text);
+            var current = Store();
+            EncounterStore.WriteFile(BackupPath, Backup(current));
+            message.Notice = $"Imported {export.Name ?? Path.GetFileName(path)}: {Replace(export, current)}. The data it replaced is saved in {BackupPath}.";
+            message.Revertable = true;
+            setStatus("Encounters data imported");
+        });
+
+        // Puts back what was saved before the last import, without saving the imported data in its place.
+        private void RevertImport() => ChangeData("Reverting the import failed", message =>
+        {
+            if (!File.Exists(BackupPath))
+            {
+                throw new ArgumentException("There's no import to revert: " + BackupPath + " isn't there.");
+            }
+
+            message.Notice = $"Import reverted: the encounters data is back as it was before it ({Replace(EncounterExport.Parse(File.ReadAllText(BackupPath)), Store())}).";
+            setStatus("Import reverted");
+        });
+
+        // Runs a change that replaces or adds to the encounters data, and answers with the data. An ArgumentException
+        // is a message for the user; anything else is logged, and the data is read again from the file, which a
+        // failed change leaves as it was.
+        private void ChangeData(string failed, Action<EncounterDataMessage> change)
+        {
+            var message = new EncounterDataMessage { Path = storePath };
+            try
+            {
+                change(message);
+            }
+            catch (ArgumentException ex)
+            {
+                message.Error = ex.Message;
+            }
+            catch (Exception ex)
+            {
+                store = null;
+                message.Error = failed + ": " + ex.Message;
+                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: " + failed);
+            }
+
+            message.With(Store());
+            post(HostMessages.ToJson(message));
+        }
+
+        // Saves the export's data as the encounters data and loads it again. Says what's there now.
+        private string Replace(EncounterExport export, EncounterStore current)
+        {
+            export.ToStore(current, images.Save).Save(storePath);
+            store = null;
+            var loaded = Store();
+            return Words.Count(loaded.Encounters.Count, "encounter")
+                + (loaded.Folders.Count > 0 ? $" in {Words.Count(loaded.Folders.Count, "folder")}" : "");
+        }
+
+        private byte[]? ReadImage(string name)
+        {
+            var file = Path.Combine(images.Folder, name);
+            return EffectImages.IsValidName(name) && File.Exists(file) ? File.ReadAllBytes(file) : null;
+        }
+
+        private static string FileNameOf(string name)
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            var clean = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+            return clean.Length > 0 ? clean : "AugurACT encounters";
+        }
+
+        private static void OnUiThread(Action action)
+        {
+            try
+            {
+                ActGlobals.oFormActMain.BeginInvoke(action);
+            }
+            catch (InvalidOperationException)
+            {
+                // ACT's window is closing.
+            }
         }
 
         private void Reanalyze()
