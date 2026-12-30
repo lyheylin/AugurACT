@@ -244,7 +244,8 @@
     // "Add zone" fills in the encounter's zone: the chosen record's, or the ACT fight's.
     state.zone = () => {
       const z = (group ? recordOf(field('trigger-encounter').value)?.zone : state.record?.zone) || options.encounter?.zone || '';
-      return z === '(unknown zone)' ? '' : z;
+      // ACT's own zone name: a stage band isn't part of it, and "Restrict to category zone" must match it.
+      return z === '(unknown zone)' ? '' : window.AugurUtil.baseZone(z);
     };
 
     field('trigger-encounter-row').hidden = !group;

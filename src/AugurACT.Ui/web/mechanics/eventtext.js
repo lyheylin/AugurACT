@@ -155,7 +155,9 @@
             // Already recorded: the same dialog updates its description and timer.
             const add = make('button', entry ? 'et-add et-recorded' : 'et-add', entry ? 'Update' : 'Add +');
             add.type = 'button';
-            add.title = entry
+            add.title = entry?.from
+              ? `${record.name} inherits this from ${window.AugurUtil.bandOf(entry.from)}: ${entry.text}. Click to give this band its own copy.`
+              : entry
               ? `${record.name} lists this as: ${entry.text}. Click to update its description or timer.`
               : 'Add this text to the encounter in the encounters data';
             add.addEventListener('click', (event) => {

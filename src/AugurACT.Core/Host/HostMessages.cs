@@ -375,12 +375,17 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "folders", Order = 9)]
         public List<string> Folders { get; set; } = new List<string>();
 
+        // What encounters in later Untold stage bands get from earlier ones (EncounterInheritance).
+        [DataMember(Name = "inherited", Order = 11)]
+        public List<InheritedRecord> Inherited { get; set; } = new List<InheritedRecord>();
+
         // Everything the page shows from the store. Data a feature adds to EncounterStore goes here too.
         public EncounterDataMessage With(EncounterStore store)
         {
             Encounters = store.Encounters;
             Blacklist = store.Blacklist;
             Folders = store.Folders;
+            Inherited = EncounterInheritance.Build(store);
             return this;
         }
     }

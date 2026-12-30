@@ -7,7 +7,7 @@
   const { make, plural } = window.AugurUtil;
   const {
     slots, candidate, isAlwaysVariable, escapeLiteral, parse, toRegex, formatTimer, describeRecorded, readSeconds, secondsText,
-    mergeTimer, matchRecords, recordedEntry, encounterOptions, recordOf,
+    mergeTimer, matchRecords, recordedEntry, encounterOptions, recordOf, entriesOf,
   } = window.AugurEventTexts;
   const ctx = () => window.AugurPage.ctx;
 
@@ -197,10 +197,13 @@
       ? state.entry
       : state.group
         ? recordedEntry(record, state.group)
-        : (record?.eventTexts || []).find((e) => e.text === field('text-input').value.trim()) || null;
+        : entriesOf(record).find((e) => e.text === field('text-input').value.trim()) || null;
     state.entry = entry;
-    if (state.mode !== 'edit') field('text-save').textContent = entry ? 'Update' : 'Add';
-    field('text-existing').textContent = entry && state.mode !== 'edit' ? `${record.name} already lists this as "${entry.text}". Saving updates it.` : '';
+    if (state.mode !== 'edit') field('text-save').textContent = entry && !entry.from ? 'Update' : 'Add';
+    field('text-existing').textContent = !entry || state.mode === 'edit' ? ''
+      : entry.from
+        ? `${record.name} inherits this from ${window.AugurUtil.bandOf(entry.from)} as "${entry.text}". Saving gives ${window.AugurUtil.bandOf(record.zone)} its own copy, with its triggers, which replaces the inherited one here.`
+        : `${record.name} already lists this as "${entry.text}". Saving updates it.`;
     field('text-description').value = entry?.description || '';
 
     const recorded = entry?.timer || null;

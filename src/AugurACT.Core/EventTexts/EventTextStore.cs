@@ -32,7 +32,10 @@ namespace AugurACT.Core.EventTexts
             var isNew = record == null;
             if (record == null)
             {
-                record = new EventTextRecord { Added = today.ToString("yyyy-MM-dd") };
+                // Edited in a later stage band: its own copy of the inherited one, which it then replaces.
+                record = EncounterInheritance.CopyOfInheritedText(store, encounter, edit.Original ?? checkedText.Text)
+                    ?? new EventTextRecord();
+                record.Added = today.ToString("yyyy-MM-dd");
                 encounter.EventTexts.Add(record);
             }
 
@@ -65,7 +68,10 @@ namespace AugurACT.Core.EventTexts
             var textAdded = record == null;
             if (record == null)
             {
-                record = new EventTextRecord { Kind = checkedText.Kind, Text = checkedText.Text, Added = today.ToString("yyyy-MM-dd") };
+                // An inherited text is copied whole, with its description, timer and triggers (SaveEventText).
+                record = EncounterInheritance.CopyOfInheritedText(store, encounter, checkedText.Text)
+                    ?? new EventTextRecord { Kind = checkedText.Kind, Text = checkedText.Text };
+                record.Added = today.ToString("yyyy-MM-dd");
                 encounter.EventTexts.Add(record);
             }
 

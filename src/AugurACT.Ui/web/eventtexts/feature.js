@@ -3,7 +3,7 @@
 // Event texts on the page outside the timeline: each recorded encounter's list on the Encounters data tab, with
 // each text's ACT triggers under it (eventtexts/trigger.js), and the Blacklist tab. Registered with AugurPage, which places them; the timeline part is mechanics/eventtext.js.
 (() => {
-  const { make, orderButtons, removeCell } = window.AugurUtil;
+  const { make, orderButtons, removeCell, bandOf } = window.AugurUtil;
   const { render, kindTag, formatTimer, describeRecorded, open, openTrigger, appendTriggers } = window.AugurEventTexts;
   const ctx = () => window.AugurPage.ctx;
 
@@ -32,6 +32,22 @@
       children: (body, entry, columns) => appendTriggers(body, record, entry, columns),
       move: (entry, offset) => ctx().send({ type: 'move-event-text', zone: record.zone, name: record.name, text: entry.text, offset }),
     }));
+
+    // From the same bosses in earlier stage bands, read-only. "Edit here" or "Trigger +" copies one into this band.
+    const inherited = record.inherited?.eventTexts || [];
+    if (inherited.length) {
+      box.appendChild(make('h5', 'inherited-head', `From earlier stages (${inherited.length})`));
+      box.appendChild(entryTable(inherited, {
+        empty: '',
+        withDetails: true,
+        record,
+        inherited: true,
+        actions: (entry) => [
+          ['Trigger +', `Make an ACT trigger for this text; ${bandOf(record.zone)} gets its own copy of the text`, () => openTrigger({ record, entry })],
+          ['Edit here', `Give ${bandOf(record.zone)} its own copy of this text to change`, () => open({ mode: 'add', record, kind: entry.kind, text: entry.text })],
+        ],
+      }));
+    }
     return box;
   }
 
@@ -57,7 +73,8 @@
   // children(body, entry, columns), when given, adds rows under each entry's own, each ending in a remove cell.
   // record is the encounter the entries belong to, where their descriptions' {effect} references are looked up
   // first. move(entry, offset), when given, adds the up / down arrows that order the list.
-  function entryTable(entries, { empty, withDetails = false, actions, remove, children, record = null, move = null }) {
+  // inherited marks the entries as another band's (entry.from), shown with that band.
+  function entryTable(entries, { empty, withDetails = false, actions, remove, children, record = null, move = null, inherited = false }) {
     if (!entries.length) return make('p', 'muted', empty);
     const table = make('table', 'et-table');
     const ordered = move && ctx()?.host;
@@ -69,10 +86,15 @@
     const units = []; // each entry's row and its triggers' rows, for dragging
     for (const [index, entry] of entries.entries()) {
       const row = body.insertRow();
+      if (inherited) row.className = 'inherited-row';
       row.insertCell().appendChild(kindTag(entry.kind));
       const text = row.insertCell();
       text.className = 'et-text-cell';
       text.appendChild(render(entry.text));
+      if (inherited) {
+        const triggers = (entry.triggers || []).length;
+        text.appendChild(make('span', 'from-band', [`From ${bandOf(entry.from)}`, triggers && `${triggers} trigger${triggers === 1 ? '' : 's'}`].filter(Boolean).join(' · ')));
+      }
       if (entry.description) text.appendChild(window.AugurEffectRefs.text(entry.description, record, 'et-description'));
       if (withDetails) {
         const timer = row.insertCell();

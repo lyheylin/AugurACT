@@ -280,6 +280,12 @@ window.AugurUtil = (() => {
 
   // Recorded encounters (in the encounters data) in the fight's zone whose bosses appear in it, best first. The
   // fight's names are ACT's title and, once analyzed, the NPCs in its summary.
+  // Untold dungeon zones carry their stage band: "Zone [Untold Heroic] (Stages 6-10)". baseZone is the zone as ACT
+  // and the game name it (for trigger categories); bandOf the band, like "Stages 6-10", or the zone when it has none.
+  const BAND = /^(.+) \((Stages? \d+(?:-\d+)?)\)$/;
+  const baseZone = (zone) => (zone || '').match(BAND)?.[1] ?? (zone || '');
+  const bandOf = (zone) => (zone || '').match(BAND)?.[2] ?? (zone || '');
+
   function matchRecords(encounter, summary) {
     const records = window.AugurPage.ctx?.getData()?.encounters || [];
     const zone = (encounter.zone || '').toLowerCase();
@@ -294,5 +300,5 @@ window.AugurUtil = (() => {
       .map((m) => m.record);
   }
 
-  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, dragHandle, removeCell, matchRecords };
+  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, dragHandle, removeCell, matchRecords, baseZone, bandOf };
 })();

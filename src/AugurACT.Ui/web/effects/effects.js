@@ -9,7 +9,7 @@
 // Images load from their own host (AugurPage.config.effectImages). The up / down arrows order the list
 // ("move-effect"), and descriptions and notes show {Name} references (refs.js).
 (() => {
-  const { make, plural, orderButtons, removeCell } = window.AugurUtil;
+  const { make, plural, orderButtons, removeCell, bandOf } = window.AugurUtil;
   const ctx = () => window.AugurPage.ctx;
   const { text: withRefs, imageUrl, KINDS } = window.AugurEffectRefs;
 
@@ -27,8 +27,10 @@
       head.appendChild(add);
     }
     box.appendChild(head);
+    const inherited = record.inherited?.effects || [];
     if (!effects.length) {
       box.appendChild(make('p', 'muted', 'None recorded. Add one with a screenshot of its tooltip, or by hand.'));
+      if (inherited.length) box.appendChild(inheritedTable(record, inherited));
       return box;
     }
 
@@ -77,7 +79,45 @@
       });
     }
     box.appendChild(table);
+    if (inherited.length) box.appendChild(inheritedTable(record, inherited));
     return box;
+  }
+
+  // Effects of the same bosses in earlier stage bands, read-only. "Edit here" saves this band's own copy, which
+  // replaces the inherited one (the same name).
+  function inheritedTable(record, effects) {
+    const wrap = make('div');
+    wrap.appendChild(make('h5', 'inherited-head', `From earlier stages (${effects.length})`));
+    const table = make('table', 'fx-table');
+    const body = table.createTBody();
+    for (const effect of effects) {
+      const row = body.insertRow();
+      row.className = 'inherited-row';
+      row.insertCell().appendChild(iconOf(effect.icon, 'fx-icon'));
+      const main = row.insertCell();
+      main.className = 'fx-main';
+      const title = make('div', 'fx-title');
+      title.append(make('strong', null, effect.name), kindTag(effect.kind), make('span', 'from-band', `From ${bandOf(effect.from)}`));
+      main.appendChild(title);
+      if (effect.description) main.appendChild(withRefs(effect.description, record, 'fx-description'));
+      if (effect.notes) main.appendChild(withRefs(effect.notes, record, 'fx-notes'));
+      const shots = row.insertCell();
+      shots.className = 'fx-shots';
+      for (const file of effect.screenshots || []) shots.appendChild(thumbnail(file, effect.name));
+      const actions = row.insertCell();
+      actions.className = 'fx-actions';
+      if (!ctx()?.host) continue;
+      const button = make('button', null, 'Edit here');
+      button.type = 'button';
+      button.title = `Give ${bandOf(record.zone)} its own copy of ${effect.name} to change`;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        open(record, effect);
+      });
+      actions.appendChild(button);
+    }
+    wrap.appendChild(table);
+    return wrap;
   }
 
   function kindTag(kind) {

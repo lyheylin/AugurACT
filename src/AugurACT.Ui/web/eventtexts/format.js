@@ -165,9 +165,12 @@ window.AugurEventTexts = (() => {
     return (window.AugurPage.ctx?.getData()?.encounters || []).find((r) => r.zone === zone && r.name === name) || null;
   }
 
-  // The recorded entry that already covers a group from this fight, if any.
+  // The record's own event texts, then those it inherits from earlier stage bands (entry.from set).
+  const entriesOf = (record) => [...(record?.eventTexts || []), ...(record?.inherited?.eventTexts || [])];
+
+  // The recorded entry that already covers a group from this fight, if any: its own, or an inherited one.
   function recordedEntry(record, group) {
-    for (const entry of record?.eventTexts || []) {
+    for (const entry of entriesOf(record)) {
       const rule = toRegex(entry.text);
       if (rule && group.occurrences.some((o) => rule.test(o.text))) return entry;
     }
@@ -177,6 +180,6 @@ window.AugurEventTexts = (() => {
   return {
     KINDS, slots, candidate, isAlwaysVariable, escapeLiteral, parse, toRegex, render, kindTag,
     formatTimer, describeRecorded, readSeconds, secondsText, mergeTimer, matchRecords, recordedEntry,
-    encounterOptions, recordOf,
+    encounterOptions, recordOf, entriesOf,
   };
 })();

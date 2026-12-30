@@ -35,6 +35,9 @@ namespace AugurACT.Core.Encounters
         // Stages per band, until it can be set per zone or expansion.
         public const int DefaultBandSize = 5;
 
+        private static readonly Regex Band = new Regex(
+            @"^(?<zone>.+) \(Stages? (?<first>\d+)(?:-\d+)?\)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         private readonly object gate = new object();
 
         // Zone -> when its stage was set (or cleared, as null), in time order.
@@ -96,6 +99,22 @@ namespace AugurACT.Core.Encounters
             var name = zone?.Trim() ?? "";
             var stage = StageAt(name, at);
             return stage == null ? name : WithBand(name, stage.Value, BandSize);
+        }
+
+        // "Zone (Stages 6-10)" is "Zone" from stage 6; false for a zone without a band.
+        public static bool TryReadBand(string? zone, out string baseZone, out int first)
+        {
+            var match = zone == null ? Match.Empty : Band.Match(zone.Trim());
+            baseZone = match.Success ? match.Groups["zone"].Value : zone?.Trim() ?? "";
+            first = match.Success ? int.Parse(match.Groups["first"].Value) : 0;
+            return match.Success;
+        }
+
+        // The zone as ACT and the game name it, without the band.
+        public static string BaseZone(string? zone)
+        {
+            TryReadBand(zone, out var baseZone, out _);
+            return baseZone;
         }
 
         public static string WithBand(string zone, int stage, int bandSize)

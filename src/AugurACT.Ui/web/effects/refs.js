@@ -16,7 +16,7 @@ window.AugurEffectRefs = (() => {
   function find(name, record) {
     const key = name.trim().toLowerCase();
     const match = (r) => (r?.effects || []).find((e) => e.name.trim().toLowerCase() === key);
-    const own = match(record);
+    const own = match(record) || (record?.inherited?.effects || []).find((e) => e.name.trim().toLowerCase() === key);
     if (own) return own;
     for (const other of window.AugurPage.ctx?.getData()?.encounters || []) {
       const effect = match(other);

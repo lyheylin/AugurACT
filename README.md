@@ -40,6 +40,10 @@ dependency DLLs.
 - **Encounters:** the tab lists ACT's encounters. Select one to see its timeline.
 - **Search:** Ctrl+F goes to the Encounters tab's search box, which matches encounter (mob) and zone names.
   Enter, F3 or Ctrl+F again moves to the next match; add Shift for the previous one. Esc clears it.
+- **Untold dungeons:** the log shows which stage the group committed to, so fights are listed under their zone with
+  the stage band behind it, like `[Untold Heroic] (Stages 1-5)`, and their stage. Mechanics change every 5 stages, so
+  each band is recorded as its own zone. A later band's encounter also shows, read-only, what the same bosses have
+  in earlier bands; **Edit here** gives the later band its own copy, which replaces the inherited one.
 - **Add +:** records the fight's encounter under its zone and main NPCs, with its adds. Once the encounter is
   recorded, the button becomes **View encounter →**, which opens it on the Encounters data tab.
 - **Event texts:** each fight's emotes, NPC speech and narration, grouped by text. Add them to the recorded

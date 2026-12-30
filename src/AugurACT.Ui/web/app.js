@@ -10,7 +10,7 @@
 //
 // Log text holds player names and chat, so everything from it is written with textContent.
 
-const { make, damage, plural, removeCell, orderButtons, dragHandle } = window.AugurUtil;
+const { make, damage, plural, removeCell, orderButtons, dragHandle, bandOf } = window.AugurUtil;
 const mechanics = window.AugurTimeline.mechanics;
 const host = window.chrome?.webview;
 const encounters = new Map(); // id -> encounter
@@ -697,6 +697,13 @@ function flagBox(value, label, edit = null, note = '') {
   return wrap;
 }
 
+// A "yes" from an earlier stage band. Flags only turn on, so it can't be changed here.
+function inheritedFlagBox(label, from) {
+  const box = flagBox(true, label, null, `${label}: yes in ${bandOf(from)}, inherited.`);
+  box.classList.add('inherited');
+  return box;
+}
+
 // Sets a mechanic's flag on one NPC of a recorded encounter.
 function setFlag(record, npc, flag, value) {
   send({ type: 'set-npc-flag', zone: record.zone, name: record.name, npc: npc.name, flag: flag.field, value });
@@ -993,9 +1000,13 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
     cell.className = 'center';
     // The encounter's own yes/no is any boss's; with one boss it's that boss's, so it can be changed here.
     const only = record.bosses.length === 1 ? record.bosses[0] : null;
-    cell.appendChild(flagBox(record.bosses.some((b) => b[flag.field]), flag.describe(record.name),
-      host && only ? (value) => setFlag(record, only, flag, value) : null,
-      only ? '' : 'Yes when any boss is; change it per boss when the encounter is expanded.'));
+    const own = record.bosses.some((b) => b[flag.field]);
+    const from = !own && inheritedFlag(record, record.bosses, flag);
+    cell.appendChild(from
+      ? inheritedFlagBox(flag.describe(record.name), from)
+      : flagBox(own, flag.describe(record.name),
+        host && only ? (value) => setFlag(record, only, flag, value) : null,
+        only ? '' : 'Yes when any boss is; change it per boss when the encounter is expanded.'));
   }
   row.insertCell().textContent = record.updated || '';
   if (host) {
@@ -1035,6 +1046,9 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
   cell.colSpan = columns;
   if (record.places.length > 1) {
     cell.appendChild(make('p', 'muted hint', `Also in ${record.places.filter((p) => p !== place).map(placeName).join(', ')}. It's the same encounter there: changes show in every place.`));
+  }
+  if (record.inherited) {
+    cell.appendChild(make('p', 'muted hint', `Inherits from ${record.inherited.from.map(bandOf).join(', ')}: what the same bosses have there shows here too, marked with its band. This band's own entries replace those with the same text or name; "Edit here" makes one.`));
   }
   cell.appendChild(npcList('Bosses', record, record.bosses));
   cell.appendChild(npcList('Adds', record, record.adds, host
@@ -1082,7 +1096,10 @@ function npcList(title, record, npcs, remove = null) {
     for (const flag of dataFlags) {
       const cell = row.insertCell();
       cell.className = 'center';
-      cell.appendChild(flagBox(npc[flag.field], flag.describe(npc.name), host ? (value) => setFlag(record, npc, flag, value) : null));
+      const from = !npc[flag.field] && inheritedFlag(record, [npc], flag);
+      cell.appendChild(from
+        ? inheritedFlagBox(flag.describe(npc.name), from)
+        : flagBox(npc[flag.field], flag.describe(npc.name), host ? (value) => setFlag(record, npc, flag, value) : null));
     }
     if (remove) removeCell(row, `Remove ${npc.name} from the adds`, () => remove(npc));
   }
@@ -1090,7 +1107,26 @@ function npcList(title, record, npcs, remove = null) {
   return box;
 }
 
+// What each record inherits from the same bosses in earlier Untold stage bands (EncounterInheritance in Core), as
+// record.inherited: { from, eventTexts, effects, npcs }, each entry with the zone it comes from as entry.from.
+// Features show these read-only under the record's own; an edit gives the record its own copy, which replaces it.
+function attachInherited(data) {
+  const byRecord = new Map((data.inherited || []).map((i) => [`${i.zone}\n${i.name}`, i]));
+  const entries = (list) => (list || []).map((i) => ({ ...i.entry, from: i.from }));
+  for (const record of data.encounters || []) {
+    const i = byRecord.get(`${record.zone}\n${record.name}`);
+    record.inherited = i ? { from: i.from, eventTexts: entries(i.eventTexts), effects: entries(i.effects), npcs: entries(i.npcs) } : null;
+  }
+}
+
+// The band an NPC of the record has the flag in, when only an earlier band has it.
+function inheritedFlag(record, npcs, flag) {
+  const names = new Set(npcs.map((n) => n.name.toLowerCase()));
+  return record.inherited?.npcs.find((n) => n[flag.field] && names.has(n.name.toLowerCase()))?.from || null;
+}
+
 function onEncounterData(data) {
+  attachInherited(data);
   encounterData = data;
   const added = data.updatedId == null ? null : encounters.get(data.updatedId);
   if (added) added.adding = false;
