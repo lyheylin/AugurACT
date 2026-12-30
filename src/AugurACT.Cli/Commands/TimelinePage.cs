@@ -59,6 +59,7 @@ internal static class TimelinePage
                 .Append(",\"source\":").Append(JsonSerializer.Serialize(f.Source))
                 .Append(",\"start\":").Append(f.Start)
                 .Append(",\"end\":").Append(f.End)
+                .Append(",\"stage\":").Append(f.Stage?.ToString() ?? "null")
                 .Append(",\"summary\":").Append(f.Summary.ToJson())
                 .Append('}');
         }
@@ -66,5 +67,5 @@ internal static class TimelinePage
         return json.Append("]}").ToString();
     }
 
-    internal sealed record Fight(string Title, string? Zone, string Source, long Start, long End, EncounterSummary Summary);
+    internal sealed record Fight(string Title, string? Zone, string Source, long Start, long End, EncounterSummary Summary, int? Stage = null);
 }

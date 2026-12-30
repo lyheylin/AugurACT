@@ -35,7 +35,6 @@ namespace AugurACT.Core.Mechanics
         private static readonly Regex Cancels = new Regex(
             @"^\\#[0-9A-Fa-f]{6}(?<npc>.+?) cancels the barrage", Options);
         private static readonly Regex Bulwark = new Regex(@"^(?<by>.+?) applies a bulwark to the group\.$", Options);
-        private static readonly Regex Zone = new Regex(@"^You have entered (?::.+?:)?(?<zone>.+)\.$", Options);
         private static readonly Regex BarrageHit = new Regex(
             @"^(?:'s|') (?<ability>Barrage(?:: [^ ].*?)?) (?:hits|multi attacks|flurries|double attacks) ", Options);
 
@@ -59,7 +58,7 @@ namespace AugurACT.Core.Mechanics
         public static bool MightMatter(string rawLine) =>
             rawLine.IndexOf("arrage", StringComparison.Ordinal) >= 0
             || rawLine.IndexOf(" bulwark ", StringComparison.Ordinal) >= 0
-            || rawLine.IndexOf("] You have entered ", StringComparison.Ordinal) >= 0;
+            || ZoneEntry.MightBe(rawLine);
 
         public void Feed(Eq2LogLine line)
         {
@@ -84,13 +83,9 @@ namespace AugurACT.Core.Mechanics
                 return;
             }
 
-            if (body.StartsWith("You have entered ", StringComparison.Ordinal))
+            if (ZoneEntry.TryRead(body, out var entered))
             {
-                var match = Zone.Match(body);
-                if (match.Success)
-                {
-                    zone = match.Groups["zone"].Value;
-                }
+                zone = entered;
             }
         }
 

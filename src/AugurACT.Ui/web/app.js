@@ -10,11 +10,12 @@
 //
 // Log text holds player names and chat, so everything from it is written with textContent.
 
-const { make, damage, plural, removeCell, orderButtons, dragHandle } = window.AugurUtil;
+const { make, damage, plural, removeCell, orderButtons, dragHandle, bandOf, isUntold, withBand } = window.AugurUtil;
 const mechanics = window.AugurTimeline.mechanics;
 const host = window.chrome?.webview;
 const encounters = new Map(); // id -> encounter
 const rows = document.querySelector('#encounters tbody');
+const rowEncounters = new WeakMap(); // row -> encounter
 let expanded = null; // { encounter, row, detailRow, detail, timeline }
 const panelOpen = new Map(); // panel name -> open; kept while switching encounters
 const markerShown = new Map(); // mechanic key -> marks shown; kept while switching encounters
@@ -133,6 +134,7 @@ function upsert(info, prepend) {
   });
 
   encounter.row = row;
+  rowEncounters.set(row, encounter);
   if (prepend) rows.prepend(row);
   else rows.appendChild(row);
   fillRow(encounter);
@@ -148,22 +150,123 @@ function fillRow(encounter) {
   const waiting = encounter.state === 'pending' ? '…' : encounter.state === 'error' ? '?' : '';
   const cells = [
     encounter.title,
-    encounter.zone || '',
+    zoneText(encounter),
     start ? when(start) : '',
     start && end > start ? duration(end - start) : '',
     ...columns.map((column) => (summary ? column.value(summary) || '' : waiting)),
   ];
   cells.forEach((text, i) => { row.cells[i].textContent = text; });
+  paintSearch(encounter);
   row.cells[0].title = encounter.title;
-  row.cells[1].title = encounter.zone || '';
+  row.cells[1].title = zoneText(encounter);
   row.classList.toggle('pending', encounter.state === 'pending');
   row.title = encounter.state === 'error' ? `${encounter.error} Click to try again.` : encounter.source || '';
   fillAction(encounter);
 }
 
-// The recorded encounter this fight is, if the encounters data has it.
+// The zone cell: the zone (for an Untold dungeon, with its stage band) and the stage the fight was at.
+const zoneText = (encounter) => [encounter.zone, encounter.stage && `stage ${encounter.stage}`].filter(Boolean).join(' · ');
+
+// ---- search ----
+
+// Finds fights by encounter (mob) or zone name; event texts aren't searched. Ctrl+F goes to the box; Enter, F3 or
+// Ctrl+F again moves to the next match, with Shift to the previous. Every match is tinted; the current one is
+// outlined and scrolled to.
+let searchCurrent = null; // the encounter of the current match
+
+const searchQuery = () => $('search').value.trim().toLowerCase();
+const searchFields = (encounter) => [encounter.title || '', zoneText(encounter)];
+const isMatch = (encounter, query) => !!query && searchFields(encounter).some((text) => text.toLowerCase().includes(query));
+
+// The matching fights, in table order.
+function searchMatches(query = searchQuery()) {
+  if (!query) return [];
+  return [...rows.children].map((row) => rowEncounters.get(row)).filter((e) => e && isMatch(e, query));
+}
+
+// The encounter and zone cells, with the query marked in them, and the row's match state.
+function paintSearch(encounter, query = searchQuery()) {
+  const { row } = encounter;
+  searchFields(encounter).forEach((text, i) => {
+    const cell = row.cells[i];
+    const at = query ? text.toLowerCase().indexOf(query) : -1;
+    if (at < 0) {
+      if (cell.firstElementChild || cell.textContent !== text) cell.textContent = text;
+      return;
+    }
+    cell.replaceChildren(text.slice(0, at), make('mark', null, text.slice(at, at + query.length)), text.slice(at + query.length));
+  });
+  row.classList.toggle('search-current', !!query && encounter === searchCurrent);
+  scheduleSearchStatus();
+}
+
+let statusQueued = false;
+function scheduleSearchStatus() {
+  if (statusQueued) return;
+  statusQueued = true;
+  queueMicrotask(() => {
+    statusQueued = false;
+    const query = searchQuery();
+    const matches = searchMatches(query);
+    const at = matches.indexOf(searchCurrent);
+    $('search-status').textContent = !query ? ''
+      : !matches.length ? 'No matches'
+        : at < 0 ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`
+          : `${at + 1} of ${matches.length}`;
+  });
+}
+
+// Moves the current match by step (1 next, -1 previous, 0 stays on it while it still matches), wrapping around.
+function searchStep(step) {
+  const query = searchQuery();
+  const matches = searchMatches(query);
+  const previous = searchCurrent;
+  const at = matches.indexOf(searchCurrent);
+  if (!matches.length) searchCurrent = null;
+  else if (at < 0) searchCurrent = step < 0 ? matches[matches.length - 1] : matches[0];
+  else searchCurrent = matches[(at + step + matches.length) % matches.length];
+  for (const encounter of encounters.values()) paintSearch(encounter, query);
+  scheduleSearchStatus();
+  if (searchCurrent && (searchCurrent !== previous || step)) searchCurrent.row.scrollIntoView({ block: 'center' });
+}
+
+$('search').addEventListener('input', () => searchStep(0));
+$('search').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    searchStep(event.shiftKey ? -1 : 1);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    if ($('search').value) {
+      $('search').value = '';
+      searchStep(0);
+    } else {
+      $('search').blur();
+    }
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if ($('encounters-view').hidden || document.querySelector('dialog[open]')) return;
+  const box = $('search');
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    if (document.activeElement === box && box.value.trim()) {
+      searchStep(event.shiftKey ? -1 : 1);
+    } else {
+      box.focus();
+      box.select();
+    }
+  } else if (event.key === 'F3' && searchQuery()) {
+    event.preventDefault();
+    searchStep(event.shiftKey ? -1 : 1);
+  }
+});
+
+// The recorded encounter this fight is, if the encounters data has it. Exact: an Untold fight whose band doesn't
+// have it yet offers "Add +", even when the base or an earlier band has its bosses.
 function recordOf(encounter) {
-  return window.AugurUtil.matchRecords(encounter, encounter.summary)[0] || null;
+  return window.AugurUtil.matchRecords(encounter, encounter.summary, { exact: true })[0] || null;
 }
 
 // Also run when the encounters data changes. Left alone while an add is saving.
@@ -400,11 +503,12 @@ const dialog = $('update-dialog');
 
 function openUpdate(encounter) {
   pendingUpdate = encounter;
-  $('update-source').textContent = [encounter.title, encounter.start && when(encounter.start), encounter.zone].filter(Boolean).join(' · ');
+  $('update-source').textContent = [encounter.title, encounter.start && when(encounter.start), zoneText(encounter)].filter(Boolean).join(' · ');
   $('update-status').textContent = 'Loading this fight’s NPCs…';
   $('update-status').classList.remove('error');
   $('update-npcs').replaceChildren();
   $('update-preview').textContent = '';
+  $('update-untold').hidden = true;
   $('update-save').disabled = true;
   $('update-add-to').disabled = true;
   // "Add to" a folder, beside the plain Add (which puts it in Unorganized), once there are folders.
@@ -418,6 +522,8 @@ function openUpdate(encounter) {
 function onEncounterNpcs(data) {
   if (!pendingUpdate || pendingUpdate.id !== data.id || !dialog.open) return;
   pendingUpdate.npcZone = data.zone;
+  pendingUpdate.untold = data.untold || null;
+  showUntoldChoice(data.untold);
   const status = $('update-status');
   if (data.error) {
     status.textContent = data.error;
@@ -455,6 +561,44 @@ function onEncounterNpcs(data) {
   list.querySelector('input:checked')?.focus();
 }
 
+// An Untold dungeon's fight goes to its stage band, or to the base every band inherits from. The first time a
+// dungeon is added, its stages per band are asked too (the plugin's settings keep them). Without a stage from the
+// log, only the base is possible.
+const widthLimits = () => window.AugurPage.config.untoldBands; // { defaultWidth, maxWidth }
+
+function showUntoldChoice(untold) {
+  $('update-untold').hidden = !untold;
+  if (!untold) return;
+  $('update-width-row').hidden = untold.bandWidth != null;
+  $('update-width-zone').textContent = untold.baseZone;
+  $('update-width').max = String(widthLimits().maxWidth);
+  $('update-width').value = String(untold.bandWidth ?? widthLimits().defaultWidth);
+  $('update-where-band').disabled = !untold.stage;
+  $('update-where-band').checked = !!untold.stage;
+  $('update-where-base').checked = !untold.stage;
+}
+
+// Stages per band from the dialog, or null when what's typed isn't a whole number in range.
+function chosenWidth(encounter = pendingUpdate) {
+  const untold = encounter?.untold;
+  if (!untold) return null;
+  if (untold.bandWidth != null) return untold.bandWidth;
+  const value = Number($('update-width').value);
+  return Number.isInteger(value) && value >= 1 && value <= widthLimits().maxWidth ? value : null;
+}
+
+// True when an Untold fight goes to the base: chosen, or the only choice without a stage from the log.
+const toBase = (untold) => $('update-where-base').checked || !untold.stage;
+
+// The zone the save goes to. For an Untold fight's band, only called once chosenWidth is valid.
+function chosenZone(encounter = pendingUpdate) {
+  const untold = encounter.untold;
+  if (!untold) return encounter.npcZone || encounter.zone || '(unknown zone)';
+  return toBase(untold) ? untold.baseZone : withBand(untold.baseZone, untold.stage, chosenWidth(encounter));
+}
+
+for (const id of ['update-width', 'update-where-band', 'update-where-base']) $(id).addEventListener('input', previewUpdate);
+
 function chosenBosses() {
   return [...$('update-npcs').querySelectorAll('input:checked')].map((box) => box.value);
 }
@@ -462,15 +606,29 @@ function chosenBosses() {
 // Says which encounter the save will go to, so picking a different set of bosses is visible as a new entry.
 function previewUpdate() {
   const bosses = chosenBosses();
-  const all = $('update-npcs').querySelectorAll('input').length;
-  $('update-save').disabled = bosses.length === 0;
-  $('update-add-to').disabled = bosses.length === 0;
+  const all = $('update-npcs').querySelectorAll('input[type="checkbox"]').length;
+  const untold = pendingUpdate.untold;
+  const width = chosenWidth();
+  if (untold) {
+    $('update-band-label').textContent = !untold.stage
+      ? 'Its stage band: no stage found in the log for this fight'
+      : width
+        ? `Its stage band: ${bandOf(withBand(untold.baseZone, untold.stage, width))} (this fight was stage ${untold.stage})`
+        : `Its stage band (this fight was stage ${untold.stage})`;
+  }
+  const blocked = bosses.length === 0 || (untold && !width);
+  $('update-save').disabled = blocked;
+  $('update-add-to').disabled = blocked;
   const preview = $('update-preview');
   if (!bosses.length) {
     preview.textContent = 'Choose at least one main NPC.';
     return;
   }
-  const zone = pendingUpdate.npcZone || pendingUpdate.zone || '(unknown zone)';
+  if (untold && !width) {
+    preview.textContent = `Stages per band must be a whole number from 1 to ${widthLimits().maxWidth}.`;
+    return;
+  }
+  const zone = chosenZone();
   const known = findRecord(zone, bosses);
   const name = [...bosses].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).join(', ');
   const where = known
@@ -493,7 +651,7 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
   const action = event.submitter?.value;
   if ((action !== 'save' && action !== 'add-to') || !encounter) return;
   const bosses = chosenBosses();
-  if (!bosses.length) {
+  if (!bosses.length || (encounter.untold && !chosenWidth(encounter))) {
     event.preventDefault();
     pendingUpdate = encounter;
     return;
@@ -504,7 +662,14 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
     button.textContent = 'Adding…';
   }
   encounter.adding = true;
-  send({ type: 'update-encounter', id: encounter.id, bosses, folder: action === 'add-to' ? $('update-folder').value : null });
+  const untold = encounter.untold;
+  send({
+    type: 'update-encounter',
+    id: encounter.id,
+    bosses,
+    folder: action === 'add-to' ? $('update-folder').value : null,
+    ...(untold ? { base: toBase(untold), bandWidth: untold.bandWidth == null ? chosenWidth(encounter) : null } : {}),
+  });
 });
 
 // ---- small popovers: a question and its buttons beside the control that asked ----
@@ -593,6 +758,13 @@ function flagBox(value, label, edit = null, note = '') {
     ask(wrap, box, `Change to ${value ? 'No' : 'Yes'}?`, [['Change', () => edit(!value), true]]);
   });
   return wrap;
+}
+
+// A "yes" from an earlier stage band. Flags only turn on, so it can't be changed here.
+function inheritedFlagBox(label, from) {
+  const box = flagBox(true, label, null, `${label}: yes in ${bandOf(from)}, inherited.`);
+  box.classList.add('inherited');
+  return box;
 }
 
 // Sets a mechanic's flag on one NPC of a recorded encounter.
@@ -852,7 +1024,7 @@ function folderDrops(place, run) {
 // the user's order.
 function zoneBlocks(place, records, ordered, placeable) {
   // Inside ACT, each row ends in its Move / Copy, order arrows and remove cross, as event text rows do.
-  const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated'],
+  const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Last updated'],
     ...(host ? [[''], [''], ['']] : [])];
   return byZone(records).map(({ zone, list }) => {
     // Zones stay alphabetical: dragging one (all its encounters here) only moves it to another folder.
@@ -865,7 +1037,8 @@ function zoneBlocks(place, records, ordered, placeable) {
       actions.push(placeButton(place, zone, null));
     }
     const { block, body } = section('data-zone', `z|${place}|${zone.toLowerCase()}`,
-      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`)], actions);
+      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`
+        + (isUntold(zone) && bandOf(zone) === 'base' ? ' · base, inherited by every stage band' : ''))], actions);
     const table = make('table', 'data-table');
     const head = table.createTHead().insertRow();
     for (const [text, cls] of headers) head.appendChild(make('th', cls, text));
@@ -891,12 +1064,14 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
     cell.className = 'center';
     // The encounter's own yes/no is any boss's; with one boss it's that boss's, so it can be changed here.
     const only = record.bosses.length === 1 ? record.bosses[0] : null;
-    cell.appendChild(flagBox(record.bosses.some((b) => b[flag.field]), flag.describe(record.name),
-      host && only ? (value) => setFlag(record, only, flag, value) : null,
-      only ? '' : 'Yes when any boss is; change it per boss when the encounter is expanded.'));
+    const own = record.bosses.some((b) => b[flag.field]);
+    const from = !own && inheritedFlag(record, record.bosses, flag);
+    cell.appendChild(from
+      ? inheritedFlagBox(flag.describe(record.name), from)
+      : flagBox(own, flag.describe(record.name),
+        host && only ? (value) => setFlag(record, only, flag, value) : null,
+        only ? '' : 'Yes when any boss is; change it per boss when the encounter is expanded.'));
   }
-  Object.assign(row.insertCell(), { className: 'num', textContent: String(record.adds.length) });
-  Object.assign(row.insertCell(), { className: 'num', textContent: String(record.updates) });
   row.insertCell().textContent = record.updated || '';
   if (host) {
     const actions = row.insertCell();
@@ -935,6 +1110,9 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
   cell.colSpan = columns;
   if (record.places.length > 1) {
     cell.appendChild(make('p', 'muted hint', `Also in ${record.places.filter((p) => p !== place).map(placeName).join(', ')}. It's the same encounter there: changes show in every place.`));
+  }
+  if (record.inherited) {
+    cell.appendChild(make('p', 'muted hint', `Inherits from ${record.inherited.from.map(bandOf).join(', ')}: what the same bosses have there shows here too, marked with its band. This band's own entries replace those with the same text or name; "Edit here" makes one.`));
   }
   cell.appendChild(npcList('Bosses', record, record.bosses));
   cell.appendChild(npcList('Adds', record, record.adds, host
@@ -982,7 +1160,10 @@ function npcList(title, record, npcs, remove = null) {
     for (const flag of dataFlags) {
       const cell = row.insertCell();
       cell.className = 'center';
-      cell.appendChild(flagBox(npc[flag.field], flag.describe(npc.name), host ? (value) => setFlag(record, npc, flag, value) : null));
+      const from = !npc[flag.field] && inheritedFlag(record, [npc], flag);
+      cell.appendChild(from
+        ? inheritedFlagBox(flag.describe(npc.name), from)
+        : flagBox(npc[flag.field], flag.describe(npc.name), host ? (value) => setFlag(record, npc, flag, value) : null));
     }
     if (remove) removeCell(row, `Remove ${npc.name} from the adds`, () => remove(npc));
   }
@@ -990,7 +1171,26 @@ function npcList(title, record, npcs, remove = null) {
   return box;
 }
 
+// What each record inherits from the same bosses in earlier Untold stage bands (EncounterInheritance in Core), as
+// record.inherited: { from, eventTexts, effects, npcs }, each entry with the zone it comes from as entry.from.
+// Features show these read-only under the record's own; an edit gives the record its own copy, which replaces it.
+function attachInherited(data) {
+  const byRecord = new Map((data.inherited || []).map((i) => [`${i.zone}\n${i.name}`, i]));
+  const entries = (list) => (list || []).map((i) => ({ ...i.entry, from: i.from }));
+  for (const record of data.encounters || []) {
+    const i = byRecord.get(`${record.zone}\n${record.name}`);
+    record.inherited = i ? { from: i.from, eventTexts: entries(i.eventTexts), effects: entries(i.effects), npcs: entries(i.npcs) } : null;
+  }
+}
+
+// The band an NPC of the record has the flag in, when only an earlier band has it.
+function inheritedFlag(record, npcs, flag) {
+  const names = new Set(npcs.map((n) => n.name.toLowerCase()));
+  return record.inherited?.npcs.find((n) => n[flag.field] && names.has(n.name.toLowerCase()))?.from || null;
+}
+
 function onEncounterData(data) {
+  attachInherited(data);
   encounterData = data;
   const added = data.updatedId == null ? null : encounters.get(data.updatedId);
   if (added) added.adding = false;
@@ -1357,7 +1557,7 @@ if (inline) {
   $('page-title').textContent = report.title || 'AugurACT';
   document.title = report.title || 'AugurACT';
   const list = report.fights.map((f, i) => {
-    const encounter = upsert({ id: String(i), title: f.title, zone: f.zone, start: f.start, end: f.end, source: f.source }, false);
+    const encounter = upsert({ id: String(i), title: f.title, zone: f.zone, stage: f.stage, start: f.start, end: f.end, source: f.source }, false);
     applySummary(encounter, f.summary);
     return encounter;
   });

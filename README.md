@@ -38,6 +38,15 @@ dependency DLLs.
 ## Use the plugin
 
 - **Encounters:** the tab lists ACT's encounters. Select one to see its timeline.
+- **Search:** Ctrl+F goes to the Encounters tab's search box, which matches encounter (mob) and zone names.
+  Enter, F3 or Ctrl+F again moves to the next match; add Shift for the previous one. Esc clears it.
+- **Untold dungeons:** the log shows which stage the group committed to, so fights are listed under their zone with
+  the stage band behind it, like `[Untold Heroic] (Stages 1-5)`, and their stage. Each band is recorded as its own
+  zone. **Add +** on an Untold fight chooses its band or the base (the zone without a band, shared by every band);
+  the first time a dungeon is added, it also asks how many stages share the same mechanics (5 this expansion, 20 the
+  last), kept in ACT's `Config\AugurACT.settings.json`. A band's encounter also shows, read-only, what the same
+  bosses have in the base and earlier bands; **Edit here** gives the band its own copy, which replaces the inherited
+  one. Encounters recorded before bands existed are in the base.
 - **Add +:** records the fight's encounter under its zone and main NPCs, with its adds. Once the encounter is
   recorded, the button becomes **View encounter →**, which opens it on the Encounters data tab.
 - **Event texts:** each fight's emotes, NPC speech and narration, grouped by text. Add them to the recorded
@@ -64,8 +73,10 @@ dotnet run --project src/AugurACT.Cli -- summary "/path/to/eq2log_Character.txt"
 - `texts` lists each fight's event texts with their variables.
 - `summary` prints counts per event type, NPCs with speech or emotes, and the most common unrecognized lines.
 
-`timeline` and `texts` take `--data` to leave out what the encounters data file blacklists. Their output holds
-player names, so keep it out of the repository.
+`timeline` and `texts` take `--data` to leave out what the encounters data file blacklists, and to read each
+Untold dungeon's stages per band from `AugurACT.settings.json` beside it (5 otherwise). Both list Untold fights
+with their stage band and stage, as the plugin does. Their output holds player names, so keep it out of the
+repository.
 
 ## Documentation
 

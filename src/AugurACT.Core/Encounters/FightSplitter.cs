@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using AugurACT.Core.Eq2;
 
 namespace AugurACT.Core.Encounters
@@ -14,9 +13,6 @@ namespace AugurACT.Core.Encounters
     public sealed class FightSplitter
     {
         public const int GapSeconds = 30;
-
-        private static readonly Regex Zone = new Regex(
-            @"^You have entered (?::.+?:)?(?<zone>.+)\.$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private readonly Func<string, bool> keepBefore;
         private readonly Func<LogFight, Action<string>> open;
@@ -39,14 +35,12 @@ namespace AugurACT.Core.Encounters
                 return;
             }
 
-            if (rawLine.IndexOf("] You have entered ", StringComparison.Ordinal) >= 0
-                && Eq2LogLine.TryParse(rawLine, out var parsed))
+            if (ZoneEntry.MightBe(rawLine) && Eq2LogLine.TryParse(rawLine, out var parsed))
             {
-                var match = Zone.Match(parsed!.Body);
-                if (match.Success)
+                if (ZoneEntry.TryRead(parsed!.Body, out var entered))
                 {
                     Close();
-                    zone = match.Groups["zone"].Value;
+                    zone = entered;
                     before.Clear();
                 }
 

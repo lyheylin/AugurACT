@@ -22,6 +22,7 @@ tests/AugurACT.Core.Tests  net10.0      xUnit tests for Core. Runs on Linux/WSL.
 
 ```
 ACT ZoneList / OnCombatEnd -> EncounterBridge -> page: encounter list
+ACT OnLogLineRead (every line) -> EncounterBridge -> UntoldStages (Untold dungeon stages)
 page: ready, list, analyze, encounter-npcs, update-encounter -> EncounterBridge -> background thread -> Core
                                                                                     |
                          page <- PostWebMessageAsJson (UI thread) <- analysis, encounter-data
@@ -31,11 +32,11 @@ The page and plugin exchange small JSON messages, defined in `Core/Host/HostMess
 
 | From page | Plugin answers with |
 | --- | --- |
-| `ready` | `config` (rules defined in Core that the page needs, like event text variables), then as for `list` |
+| `ready` | `config` (rules defined in Core that the page needs, like event text variables and the Untold stage band format), then as for `list` |
 | `list` | `encounters` (the whole list, newest first) and `encounter-data` |
 | `analyze` (id) | `analysis` (the encounter's summary with its barrages and player deaths) |
-| `encounter-npcs` (id) | `encounter-npcs`: the fight's enemy NPCs, most damage taken first |
-| `update-encounter` (id, bosses) | `encounter-data` with the update's result |
+| `encounter-npcs` (id) | `encounter-npcs`: the fight's enemy NPCs, most damage taken first; for an Untold dungeon's fight also `untold` (base zone, stage, the dungeon's band width or null) |
+| `update-encounter` (id, bosses, folder; for an Untold fight also base, bandWidth) | `encounter-data` with the update's result. A `bandWidth` for a dungeon the settings don't have is saved first, and the list is sent again |
 | `copy-trigger`, `import-trigger` (trigger) | `notice`. Handled on the UI thread (`ActTriggers`): ACT's XML on the clipboard, or `AddEditCustomTrigger` |
 | `export-data` (name, picks) | `notice`. The export is built on the worker thread (`EncounterExport`); the save dialog runs on the UI thread |
 | `import-data` | The open dialog runs on the UI thread, then `encounter-data` with a notice. The current data is first saved as `AugurACT.before-import.aug` next to it, and the answer is `revertable` |
@@ -65,6 +66,36 @@ Page   web/timeline.js draws lanes and the axis; web/mechanics/*.js register col
 
 Adding one is described in [Adding a mechanic](ADDING-A-MECHANIC.md).
 
+## Untold dungeon stages
+
+ACT doesn't know which stage an Untold dungeon was run at; the log says so once per instance (see
+[EQ2 log format](EQ2-LOG-FORMAT.md)). The pieces:
+
+```
+Core   Eq2/ZoneEntry                 "You have entered ..." read one way, for fights, barrages and stages
+       Encounters/UntoldStages       stage marks per zone, by time; Readers feed it one line stream each;
+                                     Label gives "Zone [Untold Heroic] (Stages 1-5)"; UntoldBandConfig is the format for the page
+       Host/PluginSettings           Config\AugurACT.settings.json: each dungeon's stages per band
+       Mechanics/EncounterInheritance what a band gets from earlier bands and the base, worked out on each send
+Plugin EncounterBridge               OnLogLine (ACT's parse thread) and one read of ACT's current log at start feed
+                                     UntoldStages; ZoneOf labels every fight it lists
+CLI    TimelineCommand.ScanAll       one UntoldStages per character, fed while fights are cut, labels applied after
+Page   AugurUtil (util.js)           baseZone, bandOf, withBand, matchRecords, all from config.untoldBands
+```
+
+- **The band is part of the zone name.** A fight's zone is ACT's zone with its band behind it, and that string is
+  what the list shows, what "Add +" records and what the page matches records by, so banded encounters need no new
+  fields. Boss catalog lookups and analysis keep ACT's own zone name. A zone without a band is the dungeon's
+  **base**; trigger categories use it too, since ACT's zone restriction compares ACT's name.
+- **Inheritance is display-only.** `EncounterDataMessage.inherited` lists, per banded encounter, the event texts
+  and effects it doesn't have itself from the same bosses in the base and earlier bands, nearest first, and the
+  earlier NPCs for their flags. Nothing is stored. An edit made in a later band saves the band's own copy
+  (`EventTextStore` starts it from the inherited entry, triggers included), which then replaces the inherited one.
+- **Band width is per dungeon.** It is asked in the "Add encounter" dialog the first time one of the dungeon's
+  encounters is added, and kept in the settings file, not in the encounters data or exports.
+- **Cost on ACT's parse thread** is three ordinal `IndexOf` checks per line (`UntoldStages.MightMatter`); only the
+  rare lines that pass are parsed.
+
 ## Extension points
 
 Each kind of addition has one place to register, so a feature lives in its own files:
@@ -77,7 +108,8 @@ Each kind of addition has one place to register, so a feature lives in its own f
 | A user setting that changes analysis | A property on `ScanOptions`, filled in `ScanOptions.From`; read from `ScanContext.Options`; its edits return `changesScanOptions` | |
 | A tab, or a section per recorded encounter | | `AugurPage.register({ tabs, recordSection })` in its own folder under `web/` |
 | A plugin message only one feature reads | A message class in `HostMessages` | `messages: { type: handler }` in `AugurPage.register` |
-| Rules the page must apply the same way as Core | A field on `PageConfigMessage`, built from the Core definition | Read `AugurPage.config`; never copy the rule into JS |
+| Rules the page must apply the same way as Core | A field on `PageConfigMessage`, built from the Core definition (like `UntoldBandConfig`) | Read `AugurPage.config`; never copy the rule into JS |
+| A plugin setting that isn't encounters data | A property on `PluginSettings` (`Config\AugurACT.settings.json`) | |
 
 The plugin (`EncounterBridge`) and `app.js` don't change for any of these. Each feature's page files still need a
 `<script>`/`<link>` line in `index.html`; the CLI page inlines whatever it lists.

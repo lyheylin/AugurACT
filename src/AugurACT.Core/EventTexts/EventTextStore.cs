@@ -30,11 +30,7 @@ namespace AugurACT.Core.EventTexts
             }
 
             var isNew = record == null;
-            if (record == null)
-            {
-                record = new EventTextRecord { Added = today.ToString("yyyy-MM-dd") };
-                encounter.EventTexts.Add(record);
-            }
+            record ??= AddText(store, encounter, edit.Original ?? checkedText.Text, checkedText, today);
 
             record.Kind = checkedText.Kind;
             record.Text = checkedText.Text;
@@ -63,11 +59,7 @@ namespace AugurACT.Core.EventTexts
             var checkedText = Check(text.Kind, text.Text);
             var record = encounter.EventTexts.FirstOrDefault(t => Same(t.Text, checkedText.Text));
             var textAdded = record == null;
-            if (record == null)
-            {
-                record = new EventTextRecord { Kind = checkedText.Kind, Text = checkedText.Text, Added = today.ToString("yyyy-MM-dd") };
-                encounter.EventTexts.Add(record);
-            }
+            record ??= AddText(store, encounter, checkedText.Text, checkedText, today);
 
             if (record.Line == null && !string.IsNullOrEmpty(text.Line))
             {
@@ -219,6 +211,17 @@ namespace AugurACT.Core.EventTexts
             }
 
             return new EventTextRecord { Kind = kind!, Text = text!.Trim() };
+        }
+
+        // A text the encounter doesn't list yet, added to its list. In a later Untold stage band, one it inherits under
+        // inheritedText is copied whole (description, timer, triggers), and the copy then replaces it there.
+        private static EventTextRecord AddText(EncounterStore store, EncounterRecord encounter, string inheritedText, EventTextRecord checkedText, DateTime today)
+        {
+            var record = EncounterInheritance.CopyOfInheritedText(store, encounter, inheritedText)
+                ?? new EventTextRecord { Kind = checkedText.Kind, Text = checkedText.Text };
+            record.Added = today.ToString("yyyy-MM-dd");
+            encounter.EventTexts.Add(record);
+            return record;
         }
 
         private static bool Same(string a, string? b) => string.Equals(a, b?.Trim(), StringComparison.Ordinal);

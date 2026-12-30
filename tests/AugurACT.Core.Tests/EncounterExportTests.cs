@@ -158,4 +158,113 @@ public class EncounterExportTests
     {
         Assert.Contains(message, Assert.Throws<ArgumentException>(() => EncounterExport.Parse(text)).Message);
     }
+
+    // ---- Untold dungeon stage bands (UntoldStages, EncounterInheritance) ----
+
+    private const string Untold = "Keramos Caverns: Primordial Strata [Untold Heroic]";
+
+    // An export from before stage bands: the encounter is under the zone as ACT names it.
+    private const string ExportBeforeBands = """
+        {
+          "format": "AugurACT encounters export",
+          "version": 1,
+          "name": "Before bands",
+          "exported": "2026-12-20",
+          "folders": [],
+          "encounters": [
+            {
+              "zone": "Keramos Caverns: Primordial Strata [Untold Heroic]",
+              "name": "Molkyrn",
+              "bosses": [{ "name": "Molkyrn", "releasesBarrage": true }],
+              "adds": [{ "name": "a slag add", "releasesBarrage": false }],
+              "updates": 3,
+              "firstRecorded": "2026-12-20",
+              "updated": "2026-12-20",
+              "eventTexts": [{ "kind": "emote", "text": "Molkyrn begins to glow!", "added": "2026-12-20", "description": "Spread out." }],
+              "effects": [],
+              "places": [""]
+            }
+          ],
+          "images": []
+        }
+        """;
+
+    private static EncounterStore Banded()
+    {
+        var store = new EncounterStore();
+        store.Update(Untold, new[] { "Molkyrn" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+        store.Update(Untold + " (Stages 1-5)", new[] { "Molkyrn" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+        store.Update(Untold + " (Stages 6-10)", new[] { "Molkyrn" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+        store.Encounters.Single(e => e.Zone == Untold).EventTexts.Add(new EventTextRecord { Kind = "emote", Text = "Base text." });
+        store.Encounters.Single(e => e.Zone == Untold + " (Stages 1-5)").EventTexts.Add(new EventTextRecord { Kind = "emote", Text = "Band 1 text." });
+        store.Encounters.Single(e => e.Zone == Untold + " (Stages 6-10)").EventTexts.Add(new EventTextRecord { Kind = "emote", Text = "Band 2 text." });
+        return store;
+    }
+
+    [Fact]
+    public void AnExportFromBeforeBandsImportsAsTheBaseEveryBandInherits()
+    {
+        var export = EncounterExport.Parse(ExportBeforeBands);
+        var mine = new EncounterStore();
+        mine.Update(Untold + " (Stages 1-5)", new[] { "Molkyrn" }, Array.Empty<string>(), Array.Empty<BarrageCast>(), Day1);
+
+        var result = export.MergeInto(mine, new[] { Pick("", Untold, "Molkyrn") }, _ => "");
+
+        Assert.Equal(new[] { "Molkyrn" }, result.Added); // beside the band's, not replacing it
+        Assert.Equal(new[] { Untold, Untold + " (Stages 1-5)" }, mine.Encounters.Select(e => e.Zone).Order());
+        var inherited = EncounterInheritance.Build(mine).Single();
+        Assert.Equal(("Molkyrn begins to glow!", Untold), (inherited.EventTexts.Single().Entry.Text, inherited.EventTexts.Single().From));
+        Assert.Equal("Molkyrn", inherited.Npcs.Single(n => n.Entry.ReleasesBarrage).Entry.Name);
+
+        // Replacing the data with it works too: it is the base, with nothing to inherit.
+        var replaced = export.ToStore(new EncounterStore(), _ => "");
+        Assert.Equal(Untold, replaced.Encounters.Single().Zone);
+        Assert.Empty(EncounterInheritance.Build(replaced));
+    }
+
+    [Fact]
+    public void BandsAndTheBaseKeepTheirZonesThroughAnExport()
+    {
+        var store = Banded();
+        var json = EncounterExport.Create(store, null, "Untold", Day1, Read).ToJson();
+
+        // What a band inherits is worked out, never written: the file has each encounter's own entries only.
+        Assert.DoesNotContain("inherited", json);
+        var export = EncounterExport.Parse(json);
+        Assert.Equal(new[] { "Band 2 text." }, export.Encounters.Single(e => e.Zone.EndsWith("(Stages 6-10)")).EventTexts.Select(t => t.Text));
+
+        var imported = export.ToStore(new EncounterStore(), _ => "");
+        Assert.Equal(store.Encounters.Select(e => e.Zone), imported.Encounters.Select(e => e.Zone));
+        var second = EncounterInheritance.Build(imported).Single(i => i.Zone.EndsWith("(Stages 6-10)"));
+        Assert.Equal(new[] { "Band 1 text.", "Base text." }, second.EventTexts.Select(t => t.Entry.Text));
+    }
+
+    [Fact]
+    public void ExportingOneBandLeavesOutWhatItInherits()
+    {
+        var export = EncounterExport.Create(Banded(), new[] { Pick("", Untold + " (Stages 6-10)", "Molkyrn") }, "One band", Day1, Read);
+
+        var only = export.ToStore(new EncounterStore(), _ => "");
+
+        Assert.Equal(new[] { "Band 2 text." }, only.Encounters.Single().EventTexts.Select(t => t.Text));
+        Assert.Empty(EncounterInheritance.Build(only));
+    }
+
+    [Fact]
+    public void ImportFromReplacesOnlyTheSameBand()
+    {
+        var source = Banded();
+        source.Encounters.Single(e => e.Zone.EndsWith("(Stages 6-10)")).EventTexts[0].Description = "From the export.";
+        var export = EncounterExport.Parse(EncounterExport.Create(source, null, "Untold", Day1, Read).ToJson());
+        var mine = Banded();
+
+        var result = export.MergeInto(mine, new[] { Pick("", Untold + " (Stages 6-10)", "Molkyrn") }, _ => "");
+
+        Assert.Equal(new[] { "Molkyrn" }, result.Replaced);
+        Assert.Equal(3, mine.Encounters.Count);
+        Assert.Equal("From the export.", mine.Encounters.Single(e => e.Zone.EndsWith("(Stages 6-10)")).EventTexts.Single().Description);
+        Assert.Equal("Base text.", mine.Encounters.Single(e => e.Zone == Untold).EventTexts.Single().Text);
+        Assert.Equal("Band 1 text.", mine.Encounters.Single(e => e.Zone.EndsWith("(Stages 1-5)")).EventTexts.Single().Text);
+    }
 }
+

@@ -75,6 +75,9 @@ See [Mechanics](MECHANICS.md) for how they're detected.
 - [x] `{Name}` in event text descriptions and effect descriptions and notes refers to a recorded effect; hovering
       it shows the effect as a game-style tooltip built from the entry.
 - [x] Up / down arrows order each encounter's event texts and buffs and detrimentals by hand.
+- [x] Search the Encounters tab by encounter or zone name (Ctrl+F, Enter / F3 for the next match).
+- [x] Untold dungeons: the stage each fight was at, read from the log; fights grouped into stage bands whose width
+      is set per dungeon; a base every band inherits from; later bands show what earlier ones recorded.
 - [ ] Verify in ACT (see below).
 
 ### Phase 2: Fight segmentation
@@ -149,6 +152,11 @@ These can't be checked without running inside ACT:
       `augur-images.act`, and `Config\AugurACT.images\` only keeps images an effect names (after a day).
 - [ ] Triggers: an imported trigger shows in ACT's Custom Triggers under its category and fires on the next
       line (TTS speaks `${player}`); pasting copied XML into ACT imports the same trigger.
+- [ ] Untold stages: `OnLogLineRead` gives the raw line (with its `(epoch)[date]` prefix) and fires during imports
+      too; `LogFilePath` is the log ACT reads; fights before the plugin was enabled get their stage after start.
+      A trigger made from a banded encounter, with "Restrict to category zone", fires in the dungeon.
+- [ ] Untold settings: the first "Add +" of a dungeon asks for its stages per band, writes
+      `Config\AugurACT.settings.json`, and the list is relabelled with it.
 
 ## Open questions
 

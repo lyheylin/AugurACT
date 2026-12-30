@@ -33,18 +33,20 @@ namespace AugurACT.Plugin
             var images = new EffectImages(ConfigPath("AugurACT.images"));
             view = new TimelineView(pluginDir, images.Folder, SetStatus) { Dock = DockStyle.Fill };
             var target = view;
-            bridge = new EncounterBridge(json => PostToPage(target, json), SetStatus, ConfigPath("AugurACT.encounters.json"), images);
+            bridge = new EncounterBridge(json => PostToPage(target, json), SetStatus, ConfigPath("AugurACT.encounters.json"), ConfigPath("AugurACT.settings.json"), images);
             view.MessageReceived += bridge.OnPageMessage;
             pluginScreenSpace.Text = "AugurACT";
             pluginScreenSpace.Controls.Add(view);
 
             ActGlobals.oFormActMain.OnCombatEnd += OnCombatEnd;
+            ActGlobals.oFormActMain.OnLogLineRead += OnLogLineRead;
             SetStatus("Plugin started");
         }
 
         public void DeInitPlugin()
         {
             ActGlobals.oFormActMain.OnCombatEnd -= OnCombatEnd;
+            ActGlobals.oFormActMain.OnLogLineRead -= OnLogLineRead;
             AppDomain.CurrentDomain.AssemblyResolve -= ResolveFromPluginDir;
             bridge?.Dispose();
             bridge = null;
@@ -56,6 +58,11 @@ namespace AugurACT.Plugin
         private void OnCombatEnd(bool isImport, CombatToggleEventArgs encounterInfo)
         {
             bridge?.OnCombatEnd(encounterInfo.encounter);
+        }
+
+        private void OnLogLineRead(bool isImport, LogLineEventArgs logInfo)
+        {
+            bridge?.OnLogLine(logInfo.logLine);
         }
 
         // The page may only be touched on the UI thread.
