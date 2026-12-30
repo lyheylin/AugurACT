@@ -33,7 +33,7 @@ namespace AugurACT.Plugin
             var images = new EffectImages(ConfigPath("AugurACT.images"));
             view = new TimelineView(pluginDir, images.Folder, SetStatus) { Dock = DockStyle.Fill };
             var target = view;
-            bridge = new EncounterBridge(json => PostToPage(target, json), SetStatus, ConfigPath("AugurACT.encounters.json"), images);
+            bridge = new EncounterBridge(json => PostToPage(target, json), SetStatus, ConfigPath("AugurACT.encounters.json"), ConfigPath("AugurACT.settings.json"), images);
             view.MessageReceived += bridge.OnPageMessage;
             pluginScreenSpace.Text = "AugurACT";
             pluginScreenSpace.Controls.Add(view);

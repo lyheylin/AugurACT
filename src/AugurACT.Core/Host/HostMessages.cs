@@ -104,6 +104,14 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "folder")]
         public string? Folder { get; set; }
 
+        // For "update-encounter" of an Untold dungeon's fight: true to add it to the base (the zone without a stage
+        // band, shared by every band), and the stages per band to keep for a dungeon the settings don't have yet.
+        [DataMember(Name = "base")]
+        public bool Base { get; set; }
+
+        [DataMember(Name = "bandWidth")]
+        public int? BandWidth { get; set; }
+
         // For "copy-trigger" and "import-trigger".
         [DataMember(Name = "trigger")]
         public EventTrigger? Trigger { get; set; }
@@ -285,6 +293,10 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "error", Order = 4, EmitDefaultValue = false)]
         public string? Error { get; set; }
 
+        // Set for an Untold dungeon's fight, where the user chooses its band or the base.
+        [DataMember(Name = "untold", Order = 5, EmitDefaultValue = false)]
+        public UntoldChoice? Untold { get; set; }
+
         // Enemies from ACT, plus any NPC that warned of a barrage without ACT counting it as a combatant.
         public static List<EncounterNpc> Collect(IEnumerable<EncounterNpc> enemies, IEnumerable<BarrageCast> casts)
         {
@@ -388,5 +400,28 @@ namespace AugurACT.Core.Host
             Inherited = EncounterInheritance.Build(store);
             return this;
         }
+    }
+
+    // What the "Add encounter" dialog needs for an Untold dungeon's fight.
+    [DataContract]
+    public sealed class UntoldChoice
+    {
+        // ACT's zone name, which is also the base's.
+        [DataMember(Name = "baseZone", Order = 0)]
+        public string BaseZone { get; set; } = "";
+
+        // The stage the fight was at, when its commit was in the log.
+        [DataMember(Name = "stage", Order = 1, EmitDefaultValue = false)]
+        public int? Stage { get; set; }
+
+        // The dungeon's stages per band from the settings; null when not set yet, and the dialog asks.
+        [DataMember(Name = "bandWidth", Order = 2)]
+        public int? BandWidth { get; set; }
+
+        [DataMember(Name = "defaultWidth", Order = 3)]
+        public int DefaultWidth { get; set; } = UntoldStages.DefaultBandSize;
+
+        [DataMember(Name = "maxWidth", Order = 4)]
+        public int MaxWidth { get; set; } = PluginSettings.MaxBandWidth;
     }
 }

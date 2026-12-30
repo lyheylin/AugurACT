@@ -34,6 +34,9 @@ namespace AugurACT.Plugin
         // Untold dungeon stages, from ACT's lines as it reads them and from the log file it was reading already.
         private readonly UntoldStages stages = new UntoldStages();
         private readonly UntoldStages.Reader liveStages;
+        // Each Untold dungeon's stages per band. Read by every thread; changed only when an encounter is added.
+        private readonly string settingsPath;
+        private readonly PluginSettings settings;
         private EncounterStore? store;
         private ScanOptions? scanOptions;
         private bool stopping;
@@ -41,8 +44,10 @@ namespace AugurACT.Plugin
         private string? pendingToken;
         private string? pendingText;
 
-        public EncounterBridge(Action<string> post, Action<string> setStatus, string storePath, EffectImages images)
+        public EncounterBridge(Action<string> post, Action<string> setStatus, string storePath, string settingsPath, EffectImages images)
         {
+            this.settingsPath = settingsPath;
+            settings = LoadSettings(settingsPath);
             this.post = post;
             this.setStatus = setStatus;
             this.storePath = storePath;
@@ -121,7 +126,9 @@ namespace AugurACT.Plugin
                     var updateId = request.Id;
                     var bosses = request.Bosses ?? new List<string>();
                     var folder = request.Folder;
-                    Enqueue(() => UpdateEncounter(updateId, bosses, folder), urgent: true);
+                    var toBase = request.Base;
+                    var bandWidth = request.BandWidth;
+                    Enqueue(() => UpdateEncounter(updateId, bosses, folder, toBase, bandWidth), urgent: true);
                     break;
                 // On the UI thread: the clipboard and ACT's trigger list belong to it.
                 case HostMessages.CopyTrigger:
@@ -327,6 +334,15 @@ namespace AugurACT.Plugin
                 else
                 {
                     message.Zone = ZoneOf(encounter);
+                    if (UntoldStages.IsUntold(encounter.ZoneName))
+                    {
+                        message.Untold = new UntoldChoice
+                        {
+                            BaseZone = UntoldStages.BaseZone(encounter.ZoneName),
+                            Stage = stages.StageAt(encounter.ZoneName, Epoch(encounter.StartTime)),
+                            BandWidth = settings.BandWidth(encounter.ZoneName),
+                        };
+                    }
                     message.Npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages);
                 }
             }
@@ -339,7 +355,8 @@ namespace AugurACT.Plugin
             post(HostMessages.ToJson(message));
         }
 
-        private void UpdateEncounter(string id, List<string> bosses, string? folder)
+        // toBase and bandWidth are the "Add encounter" dialog's choices for an Untold dungeon's fight (UntoldChoice).
+        private void UpdateEncounter(string id, List<string> bosses, string? folder, bool toBase, int? bandWidth)
         {
             var message = new EncounterDataMessage { UpdatedId = id, Path = storePath };
             try
@@ -357,9 +374,24 @@ namespace AugurACT.Plugin
                 else
                 {
                     var npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages).Select(n => n.Name);
+                    var relabel = false;
+                    if (UntoldStages.IsUntold(encounter.ZoneName) && bandWidth != null && settings.BandWidth(encounter.ZoneName) == null)
+                    {
+                        // The first encounter of a dungeon sets its stages per band; later ones keep it.
+                        relabel = settings.SetBandWidth(encounter.ZoneName, bandWidth.Value);
+                        settings.Save(settingsPath);
+                    }
+
+                    var zone = toBase && UntoldStages.IsUntold(encounter.ZoneName) ? UntoldStages.BaseZone(encounter.ZoneName) : ZoneOf(encounter);
                     var current = Store();
-                    message.Result = current.Update(ZoneOf(encounter), bosses, npcs, summary.Barrages, DateTime.Now, folder);
+                    message.Result = current.Update(zone, bosses, npcs, summary.Barrages, DateTime.Now, folder);
                     current.Save(storePath);
+                    if (relabel)
+                    {
+                        // Fights of the dungeon are listed under bands of the new width.
+                        OnUiThread(SendList);
+                    }
+
                     setStatus(message.Result.IsNew ? $"Encounter added: {message.Result.Name}" : $"Fight added to {message.Result.Name}");
                 }
             }
@@ -871,7 +903,30 @@ namespace AugurACT.Plugin
 
         // ACT's zone name, with the Untold dungeon's stage band behind it (UntoldStages). The list, the encounters data and the
         // page's matching between them all use this; the analysis keeps ACT's name, which the boss catalog knows.
-        private string ZoneOf(EncounterData encounter) => stages.Label(encounter.ZoneName, Epoch(encounter.StartTime));
+        private string ZoneOf(EncounterData encounter) =>
+            stages.Label(encounter.ZoneName, Epoch(encounter.StartTime), settings.BandWidthOrDefault(encounter.ZoneName));
+
+        // A settings file that can't be read is kept aside, so the plugin still starts; it is written again on change.
+        private static PluginSettings LoadSettings(string path)
+        {
+            try
+            {
+                return PluginSettings.Load(path);
+            }
+            catch (Exception ex)
+            {
+                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: reading the settings failed");
+                try
+                {
+                    File.Copy(path, path + ".unreadable", overwrite: true);
+                }
+                catch (IOException)
+                {
+                }
+
+                return new PluginSettings();
+            }
+        }
 
         private static string Id(EncounterData encounter)
         {

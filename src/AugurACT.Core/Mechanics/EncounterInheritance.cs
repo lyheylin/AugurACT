@@ -9,7 +9,9 @@ using AugurACT.Core.EventTexts;
 namespace AugurACT.Core.Mechanics
 {
     // What an Untold dungeon encounter gets from the same bosses in the zone's earlier stage bands
-    // (UntoldStages): "Zone (Stages 6-10)" inherits from "Zone (Stages 1-5)". Nothing is copied into the
+    // (UntoldStages): "Zone (Stages 6-10)" inherits from "Zone (Stages 1-5)", and every band from the zone
+    // without a band, the base (recorded before bands existed, or by choice for what all stages share). The
+    // base comes before the first band and inherits nothing itself. Nothing is copied into the
     // encounters data; it is worked out each time the data is sent, so what is added to an earlier band shows in
     // every later one.
     //
@@ -20,16 +22,16 @@ namespace AugurACT.Core.Mechanics
     {
         public static List<InheritedRecord> Build(EncounterStore store)
         {
-            var banded = Banded(store);
-            return banded.Select(own => For(own, banded)).Where(i => i != null).Select(i => i!).ToList();
+            var all = Layers(store);
+            return all.Where(e => e.First > 0).Select(own => For(own, all)).Where(i => i != null).Select(i => i!).ToList();
         }
 
         // What this encounter inherits, or null when it is in no band or nothing earlier has its bosses.
         public static InheritedRecord? For(EncounterStore store, EncounterRecord encounter)
         {
-            var banded = Banded(store);
-            var own = banded.FirstOrDefault(e => e.Record == encounter);
-            return own.Record == null ? null : For(own, banded);
+            var all = Layers(store);
+            var own = all.FirstOrDefault(e => e.Record == encounter);
+            return own.Record == null || own.First == 0 ? null : For(own, all);
         }
 
         // A copy of the event text the encounter inherits under that text, to start its own from: an edit made in a
@@ -40,11 +42,15 @@ namespace AugurACT.Core.Mechanics
             return entry == null ? null : EncounterStore.FromJson<EventTextRecord>(EncounterStore.ToJson(entry));
         }
 
-        private static List<(EncounterRecord Record, string Zone, int First)> Banded(EncounterStore store) =>
+        // Every encounter with its zone without the band and the band's first stage; 0 for one without a band,
+        // which is the base of any bands its zone has.
+        private static List<(EncounterRecord Record, string Zone, int First)> Layers(EncounterStore store) =>
             store.Encounters
-                .Select(e => (Record: e, Banded: UntoldStages.TryReadBand(e.Zone, out var zone, out var first), Zone: zone, First: first))
-                .Where(e => e.Banded)
-                .Select(e => (e.Record, e.Zone, e.First))
+                .Select(e =>
+                {
+                    UntoldStages.TryReadBand(e.Zone, out var zone, out var first);
+                    return (e, zone, first);
+                })
                 .ToList();
 
         private static InheritedRecord? For((EncounterRecord Record, string Zone, int First) own, List<(EncounterRecord Record, string Zone, int First)> banded)

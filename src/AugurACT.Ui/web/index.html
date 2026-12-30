@@ -67,6 +67,16 @@
       <p>Choose the main NPC. Choose more than one when bosses are fought together. The others are recorded as adds.</p>
       <p id="update-status" class="muted" role="status"></p>
       <ul id="update-npcs" class="choice-list"></ul>
+      <!-- An Untold dungeon's fight: its stage band or the base, and the dungeon's stages per band the first time. -->
+      <fieldset id="update-untold" class="untold-choice" hidden>
+        <legend>Untold dungeon</legend>
+        <div id="update-width-row" class="untold-width" hidden>
+          <label>Stages per band <input id="update-width" type="number" min="1" step="1" inputmode="numeric"></label>
+          <p class="muted hint">How many stages share the same mechanics in <span id="update-width-zone"></span>: 5 this expansion, 20 the last. Saved in the plugin settings when you add; asked once per dungeon.</p>
+        </div>
+        <label><input type="radio" name="update-where" value="band" id="update-where-band"> <span id="update-band-label"></span></label>
+        <label><input type="radio" name="update-where" value="base" id="update-where-base"> Base: shared by every stage band, which inherits from it</label>
+      </fieldset>
       <p id="update-preview" class="preview"></p>
       <div class="dialog-buttons">
         <button type="submit" value="cancel" formnovalidate>Cancel</button>

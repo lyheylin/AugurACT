@@ -10,7 +10,7 @@
 //
 // Log text holds player names and chat, so everything from it is written with textContent.
 
-const { make, damage, plural, removeCell, orderButtons, dragHandle, bandOf } = window.AugurUtil;
+const { make, damage, plural, removeCell, orderButtons, dragHandle, bandOf, isUntold, withBand } = window.AugurUtil;
 const mechanics = window.AugurTimeline.mechanics;
 const host = window.chrome?.webview;
 const encounters = new Map(); // id -> encounter
@@ -507,6 +507,7 @@ function openUpdate(encounter) {
   $('update-status').classList.remove('error');
   $('update-npcs').replaceChildren();
   $('update-preview').textContent = '';
+  $('update-untold').hidden = true;
   $('update-save').disabled = true;
   $('update-add-to').disabled = true;
   // "Add to" a folder, beside the plain Add (which puts it in Unorganized), once there are folders.
@@ -520,6 +521,8 @@ function openUpdate(encounter) {
 function onEncounterNpcs(data) {
   if (!pendingUpdate || pendingUpdate.id !== data.id || !dialog.open) return;
   pendingUpdate.npcZone = data.zone;
+  pendingUpdate.untold = data.untold || null;
+  showUntoldChoice(data.untold);
   const status = $('update-status');
   if (data.error) {
     status.textContent = data.error;
@@ -557,6 +560,43 @@ function onEncounterNpcs(data) {
   list.querySelector('input:checked')?.focus();
 }
 
+// An Untold dungeon's fight goes to its stage band, or to the base every band inherits from. The first time a
+// dungeon is added, its stages per band are asked too (the plugin's settings keep them). Without a stage from the
+// log, only the base is possible.
+function showUntoldChoice(untold) {
+  $('update-untold').hidden = !untold;
+  if (!untold) return;
+  const asking = untold.bandWidth == null;
+  $('update-width-row').hidden = !asking;
+  $('update-width-zone').textContent = untold.baseZone;
+  $('update-width').max = String(untold.maxWidth);
+  $('update-width').value = String(untold.bandWidth ?? untold.defaultWidth);
+  $('update-where-band').disabled = !untold.stage;
+  $('update-where-band').checked = !!untold.stage;
+  $('update-where-base').checked = !untold.stage;
+}
+
+// Stages per band from the dialog, or null when what's typed isn't a whole number in range.
+function chosenWidth(encounter = pendingUpdate) {
+  const untold = encounter?.untold;
+  if (!untold) return null;
+  if (untold.bandWidth != null) return untold.bandWidth;
+  const value = Number($('update-width').value);
+  return Number.isInteger(value) && value >= 1 && value <= untold.maxWidth ? value : null;
+}
+
+// The zone the save goes to.
+function chosenZone(encounter = pendingUpdate) {
+  const untold = encounter.untold;
+  const zone = encounter.npcZone || encounter.zone || '(unknown zone)';
+  if (!untold) return zone;
+  if ($('update-where-base').checked || !untold.stage) return untold.baseZone;
+  const width = chosenWidth(encounter);
+  return width ? withBand(untold.baseZone, untold.stage, width) : zone;
+}
+
+for (const id of ['update-width', 'update-where-band', 'update-where-base']) $(id).addEventListener('input', previewUpdate);
+
 function chosenBosses() {
   return [...$('update-npcs').querySelectorAll('input:checked')].map((box) => box.value);
 }
@@ -564,15 +604,29 @@ function chosenBosses() {
 // Says which encounter the save will go to, so picking a different set of bosses is visible as a new entry.
 function previewUpdate() {
   const bosses = chosenBosses();
-  const all = $('update-npcs').querySelectorAll('input').length;
-  $('update-save').disabled = bosses.length === 0;
-  $('update-add-to').disabled = bosses.length === 0;
+  const all = $('update-npcs').querySelectorAll('input[type="checkbox"]').length;
+  const untold = pendingUpdate.untold;
+  const width = chosenWidth();
+  if (untold) {
+    $('update-band-label').textContent = !untold.stage
+      ? 'Its stage band: no stage found in the log for this fight'
+      : width
+        ? `Its stage band: ${bandOf(withBand(untold.baseZone, untold.stage, width))} (this fight was stage ${untold.stage})`
+        : `Its stage band (this fight was stage ${untold.stage})`;
+  }
+  const blocked = bosses.length === 0 || (untold && !width);
+  $('update-save').disabled = blocked;
+  $('update-add-to').disabled = blocked;
   const preview = $('update-preview');
   if (!bosses.length) {
     preview.textContent = 'Choose at least one main NPC.';
     return;
   }
-  const zone = pendingUpdate.npcZone || pendingUpdate.zone || '(unknown zone)';
+  if (untold && !width) {
+    preview.textContent = `Stages per band must be a whole number from 1 to ${untold.maxWidth}.`;
+    return;
+  }
+  const zone = chosenZone();
   const known = findRecord(zone, bosses);
   const name = [...bosses].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).join(', ');
   const where = known
@@ -595,7 +649,7 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
   const action = event.submitter?.value;
   if ((action !== 'save' && action !== 'add-to') || !encounter) return;
   const bosses = chosenBosses();
-  if (!bosses.length) {
+  if (!bosses.length || (encounter.untold && !chosenWidth(encounter))) {
     event.preventDefault();
     pendingUpdate = encounter;
     return;
@@ -606,7 +660,14 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
     button.textContent = 'Adding…';
   }
   encounter.adding = true;
-  send({ type: 'update-encounter', id: encounter.id, bosses, folder: action === 'add-to' ? $('update-folder').value : null });
+  const untold = encounter.untold;
+  send({
+    type: 'update-encounter',
+    id: encounter.id,
+    bosses,
+    folder: action === 'add-to' ? $('update-folder').value : null,
+    ...(untold ? { base: chosenZone(encounter) === untold.baseZone, bandWidth: untold.bandWidth == null ? chosenWidth(encounter) : null } : {}),
+  });
 });
 
 // ---- small popovers: a question and its buttons beside the control that asked ----
@@ -974,7 +1035,8 @@ function zoneBlocks(place, records, ordered, placeable) {
       actions.push(placeButton(place, zone, null));
     }
     const { block, body } = section('data-zone', `z|${place}|${zone.toLowerCase()}`,
-      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`)], actions);
+      [make('span', 'zone-name', zone), make('span', 'muted', ` · ${plural(list.length, 'encounter')}`
+        + (isUntold(zone) && bandOf(zone) === 'base' ? ' · base, inherited by every stage band' : ''))], actions);
     const table = make('table', 'data-table');
     const head = table.createTHead().insertRow();
     for (const [text, cls] of headers) head.appendChild(make('th', cls, text));

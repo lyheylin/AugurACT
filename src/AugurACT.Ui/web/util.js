@@ -282,13 +282,26 @@ window.AugurUtil = (() => {
   // fight's names are ACT's title and, once analyzed, the NPCs in its summary.
   // Untold dungeon zones carry their stage band: "Zone [Untold Heroic] (Stages 6-10)". baseZone is the zone as ACT
   // and the game name it (for trigger categories); bandOf the band, like "Stages 6-10", or the zone when it has none.
+  // A zone without a band is the base every band inherits from, so bandOf names it "base".
   const BAND = /^(.+) \((Stages? \d+(?:-\d+)?)\)$/;
   const baseZone = (zone) => (zone || '').match(BAND)?.[1] ?? (zone || '');
-  const bandOf = (zone) => (zone || '').match(BAND)?.[2] ?? (zone || '');
+  const bandOf = (zone) => (zone || '').match(BAND)?.[2] ?? 'base';
+  const isUntold = (zone) => /\[Untold\b/.test(zone || '');
+  // As Core's UntoldStages.WithBand: "Zone (Stages 6-10)" for stage 7 in bands of 5.
+  function withBand(zone, stage, width) {
+    const first = Math.floor((Math.max(stage, 1) - 1) / width) * width + 1;
+    return `${zone} (${width === 1 ? `Stage ${first}` : `Stages ${first}-${first + width - 1}`})`;
+  }
 
+  // An Untold fight matches its band's records, or the base's when its band has none of its bosses.
   function matchRecords(encounter, summary) {
+    const own = matchIn(encounter.zone, encounter, summary);
+    return own.length || baseZone(encounter.zone) === encounter.zone ? own : matchIn(baseZone(encounter.zone), encounter, summary);
+  }
+
+  function matchIn(zoneName, encounter, summary) {
     const records = window.AugurPage.ctx?.getData()?.encounters || [];
-    const zone = (encounter.zone || '').toLowerCase();
+    const zone = (zoneName || '').toLowerCase();
     const names = new Set((encounter.title || '').toLowerCase().split(', '));
     for (const c of summary?.barrages || []) names.add(c.npc.toLowerCase());
     for (const g of summary?.eventTexts || []) for (const o of g.occurrences) if (o.npc) names.add(o.npc.toLowerCase());
@@ -300,5 +313,5 @@ window.AugurUtil = (() => {
       .map((m) => m.record);
   }
 
-  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, dragHandle, removeCell, matchRecords, baseZone, bandOf };
+  return { make, time, clock, damage, fmtSeconds, median, plural, escapeRegex, fillLines, orderButtons, dragHandle, removeCell, matchRecords, baseZone, bandOf, isUntold, withBand };
 })();

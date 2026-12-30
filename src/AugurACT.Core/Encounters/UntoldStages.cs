@@ -35,6 +35,8 @@ namespace AugurACT.Core.Encounters
         // Stages per band, until it can be set per zone or expansion.
         public const int DefaultBandSize = 5;
 
+        private static readonly Regex UntoldTag = new Regex(@"\[Untold\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         private static readonly Regex Band = new Regex(
             @"^(?<zone>.+) \(Stages? (?<first>\d+)(?:-\d+)?\)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
@@ -94,12 +96,16 @@ namespace AugurACT.Core.Encounters
         }
 
         // The zone fights are grouped under: with its band, like " (Stages 1-5)", behind it when a stage was committed.
-        public string Label(string? zone, long at)
+        // bandSize is the dungeon's own (PluginSettings), or BandSize.
+        public string Label(string? zone, long at, int? bandSize = null)
         {
             var name = zone?.Trim() ?? "";
             var stage = StageAt(name, at);
-            return stage == null ? name : WithBand(name, stage.Value, BandSize);
+            return stage == null ? name : WithBand(name, stage.Value, bandSize ?? BandSize);
         }
+
+        // An Untold dungeon's zone, by its tag: "[Untold Heroic]".
+        public static bool IsUntold(string? zone) => zone != null && UntoldTag.IsMatch(zone);
 
         // "Zone (Stages 6-10)" is "Zone" from stage 6; false for a zone without a band.
         public static bool TryReadBand(string? zone, out string baseZone, out int first)

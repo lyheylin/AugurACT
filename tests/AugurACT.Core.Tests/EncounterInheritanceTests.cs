@@ -73,14 +73,14 @@ public class EncounterInheritanceTests
     }
 
     [Fact]
-    public void OtherZonesAndUnbandedZonesInheritNothing()
+    public void OtherZonesAndBossesInheritNothing()
     {
         var store = new EncounterStore
         {
             Encounters =
             {
                 Record("Other Zone [Untold Heroic] (Stages 1-5)", "Molkyrn", new[] { "Elsewhere." }),
-                Record(Zone, "Molkyrn", new[] { "No band." }),
+                Record(Zone, "Zevara T'Lev", new[] { "Another boss's base." }),
                 Record(Band2, "Molkyrn"),
             },
         };
@@ -143,4 +143,32 @@ public class EncounterInheritanceTests
         Assert.Equal(new[] { "spread", "stack" }, copy.Triggers!.Select(t => t.SoundData));
         Assert.Single(store.Encounters[0].EventTexts[0].Triggers!);
     }
+
+    [Fact]
+    public void EveryBandInheritsFromTheBaseBeforeItsEarlierBands()
+    {
+        var store = new EncounterStore
+        {
+            Encounters =
+            {
+                Record(Zone, "Molkyrn", new[] { "Base text.", "Shared text." }, new[] { "Grip" }, barrage: true),
+                Record(Band1, "Molkyrn", new[] { "Shared text." }),
+                Record(Band2, "Molkyrn"),
+            },
+        };
+
+        var first = Of(store, Band1, "Molkyrn");
+        Assert.Equal(new[] { Zone }, first.From);
+        Assert.Equal(new[] { "Base text." }, first.EventTexts.Select(t => t.Entry.Text));
+        Assert.Equal("Molkyrn", Assert.Single(first.Npcs).Entry.Name);
+
+        var second = Of(store, Band2, "Molkyrn");
+        Assert.Equal(new[] { Band1, Zone }, second.From);
+        Assert.Equal(new[] { ("Shared text.", Band1), ("Base text.", Zone) }, second.EventTexts.Select(t => (t.Entry.Text, t.From)));
+        Assert.Equal(Zone, Assert.Single(second.Effects).From);
+
+        // The base itself inherits nothing.
+        Assert.DoesNotContain(EncounterInheritance.Build(store), i => i.Zone == Zone);
+    }
 }
+
