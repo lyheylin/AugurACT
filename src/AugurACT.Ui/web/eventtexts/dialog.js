@@ -4,7 +4,7 @@
 // Built on first use, so the page's HTML doesn't carry it. Opened by the timeline's list (mechanics/eventtext.js)
 // and the lists in eventtexts/feature.js, through AugurEventTexts.open(options).
 (() => {
-  const { make, plural } = window.AugurUtil;
+  const { make, plural, bandOf } = window.AugurUtil;
   const {
     slots, candidate, isAlwaysVariable, escapeLiteral, parse, toRegex, formatTimer, describeRecorded, readSeconds, secondsText,
     mergeTimer, matchRecords, recordedEntry, encounterOptions, recordOf, entriesOf,
@@ -202,7 +202,7 @@
     if (state.mode !== 'edit') field('text-save').textContent = entry && !entry.from ? 'Update' : 'Add';
     field('text-existing').textContent = !entry || state.mode === 'edit' ? ''
       : entry.from
-        ? `${record.name} inherits this from ${window.AugurUtil.bandOf(entry.from)} as "${entry.text}". Saving gives ${window.AugurUtil.bandOf(record.zone)} its own copy, with its triggers, which replaces the inherited one here.`
+        ? `${record.name} inherits this from ${bandOf(entry.from)} as "${entry.text}". Saving gives ${bandOf(record.zone)} its own copy, with its triggers, which replaces the inherited one here.`
         : `${record.name} already lists this as "${entry.text}". Saving updates it.`;
     field('text-description').value = entry?.description || '';
 

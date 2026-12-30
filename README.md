@@ -73,8 +73,10 @@ dotnet run --project src/AugurACT.Cli -- summary "/path/to/eq2log_Character.txt"
 - `texts` lists each fight's event texts with their variables.
 - `summary` prints counts per event type, NPCs with speech or emotes, and the most common unrecognized lines.
 
-`timeline` and `texts` take `--data` to leave out what the encounters data file blacklists. Their output holds
-player names, so keep it out of the repository.
+`timeline` and `texts` take `--data` to leave out what the encounters data file blacklists, and to read each
+Untold dungeon's stages per band from `AugurACT.settings.json` beside it (5 otherwise). Both list Untold fights
+with their stage band and stage, as the plugin does. Their output holds player names, so keep it out of the
+repository.
 
 ## Documentation
 

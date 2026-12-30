@@ -47,11 +47,11 @@ namespace AugurACT.Plugin
         public EncounterBridge(Action<string> post, Action<string> setStatus, string storePath, string settingsPath, EffectImages images)
         {
             this.settingsPath = settingsPath;
-            settings = LoadSettings(settingsPath);
             this.post = post;
             this.setStatus = setStatus;
             this.storePath = storePath;
             this.images = images;
+            settings = LoadOrSetAside(settingsPath, PluginSettings.Load, () => new PluginSettings(), "Settings");
             liveStages = stages.NewReader();
             worker = new Thread(Work) { IsBackground = true, Name = "AugurACT analysis", Priority = ThreadPriority.BelowNormal };
             worker.Start();
@@ -339,7 +339,7 @@ namespace AugurACT.Plugin
                         message.Untold = new UntoldChoice
                         {
                             BaseZone = UntoldStages.BaseZone(encounter.ZoneName),
-                            Stage = stages.StageAt(encounter.ZoneName, Epoch(encounter.StartTime)),
+                            Stage = StageOf(encounter),
                             BandWidth = settings.BandWidth(encounter.ZoneName),
                         };
                     }
@@ -374,19 +374,19 @@ namespace AugurACT.Plugin
                 else
                 {
                     var npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages).Select(n => n.Name);
-                    var relabel = false;
-                    if (UntoldStages.IsUntold(encounter.ZoneName) && bandWidth != null && settings.BandWidth(encounter.ZoneName) == null)
+                    // The first encounter of a dungeon sets its stages per band (the page only sends them then).
+                    var widthSet = bandWidth != null && UntoldStages.IsUntold(encounter.ZoneName) && settings.BandWidth(encounter.ZoneName) == null;
+                    if (widthSet)
                     {
-                        // The first encounter of a dungeon sets its stages per band; later ones keep it.
-                        relabel = settings.SetBandWidth(encounter.ZoneName, bandWidth.Value);
+                        settings.SetBandWidth(encounter.ZoneName, bandWidth!.Value);
                         settings.Save(settingsPath);
                     }
 
-                    var zone = toBase && UntoldStages.IsUntold(encounter.ZoneName) ? UntoldStages.BaseZone(encounter.ZoneName) : ZoneOf(encounter);
+                    var zone = toBase ? UntoldStages.BaseZone(encounter.ZoneName) : ZoneOf(encounter);
                     var current = Store();
                     message.Result = current.Update(zone, bosses, npcs, summary.Barrages, DateTime.Now, folder);
                     current.Save(storePath);
-                    if (relabel)
+                    if (widthSet)
                     {
                         // Fights of the dungeon are listed under bands of the new width.
                         OnUiThread(SendList);
@@ -771,20 +771,7 @@ namespace AugurACT.Plugin
         {
             if (store == null)
             {
-                try
-                {
-                    store = EncounterStore.Load(storePath);
-                }
-                catch (Exception ex)
-                {
-                    // Keep the unreadable file for the user rather than overwriting it on the next save.
-                    var aside = storePath + ".unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss");
-                    File.Move(storePath, aside);
-                    setStatus("Encounters data file was unreadable; moved to " + Path.GetFileName(aside));
-                    ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: encounters data unreadable");
-                    store = new EncounterStore();
-                }
-
+                store = LoadOrSetAside(storePath, EncounterStore.Load, () => new EncounterStore(), "Encounters data");
                 PruneImages(store);
             }
 
@@ -894,7 +881,7 @@ namespace AugurACT.Plugin
                 Id = Id(encounter),
                 Title = encounter.Title ?? "",
                 Zone = ZoneOf(encounter),
-                Stage = stages.StageAt(encounter.ZoneName, Epoch(encounter.StartTime)),
+                Stage = StageOf(encounter),
                 Start = Epoch(encounter.StartTime),
                 End = Epoch(encounter.EndTime),
                 Lines = lines,
@@ -906,25 +893,25 @@ namespace AugurACT.Plugin
         private string ZoneOf(EncounterData encounter) =>
             stages.Label(encounter.ZoneName, Epoch(encounter.StartTime), settings.BandWidthOrDefault(encounter.ZoneName));
 
-        // A settings file that can't be read is kept aside, so the plugin still starts; it is written again on change.
-        private static PluginSettings LoadSettings(string path)
+        // The stage an Untold dungeon's fight was at, when its commit was in the log.
+        private int? StageOf(EncounterData encounter) =>
+            UntoldStages.IsUntold(encounter.ZoneName) ? stages.StageAt(encounter.ZoneName, Epoch(encounter.StartTime)) : null;
+
+        // A file that can't be read is kept for the user, renamed, rather than overwritten on the next save; the plugin
+        // goes on with empty data.
+        private T LoadOrSetAside<T>(string path, Func<string, T> load, Func<T> empty, string what)
         {
             try
             {
-                return PluginSettings.Load(path);
+                return load(path);
             }
             catch (Exception ex)
             {
-                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: reading the settings failed");
-                try
-                {
-                    File.Copy(path, path + ".unreadable", overwrite: true);
-                }
-                catch (IOException)
-                {
-                }
-
-                return new PluginSettings();
+                var aside = path + ".unreadable-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                File.Move(path, aside);
+                setStatus($"{what} file was unreadable; moved to {Path.GetFileName(aside)}");
+                ActGlobals.oFormActMain.WriteExceptionLog(ex, $"AugurACT: {what.ToLowerInvariant()} unreadable");
+                return empty();
             }
         }
 

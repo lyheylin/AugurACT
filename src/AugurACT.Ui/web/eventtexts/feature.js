@@ -3,7 +3,7 @@
 // Event texts on the page outside the timeline: each recorded encounter's list on the Encounters data tab, with
 // each text's ACT triggers under it (eventtexts/trigger.js), and the Blacklist tab. Registered with AugurPage, which places them; the timeline part is mechanics/eventtext.js.
 (() => {
-  const { make, orderButtons, removeCell, bandOf } = window.AugurUtil;
+  const { make, plural, orderButtons, removeCell, bandOf } = window.AugurUtil;
   const { render, kindTag, formatTimer, describeRecorded, open, openTrigger, appendTriggers } = window.AugurEventTexts;
   const ctx = () => window.AugurPage.ctx;
 
@@ -93,7 +93,7 @@
       text.appendChild(render(entry.text));
       if (inherited) {
         const triggers = (entry.triggers || []).length;
-        text.appendChild(make('span', 'from-band', [`From ${bandOf(entry.from)}`, triggers && `${triggers} trigger${triggers === 1 ? '' : 's'}`].filter(Boolean).join(' · ')));
+        text.appendChild(make('span', 'from-band', [`From ${bandOf(entry.from)}`, triggers && plural(triggers, 'trigger')].filter(Boolean).join(' · ')));
       }
       if (entry.description) text.appendChild(window.AugurEffectRefs.text(entry.description, record, 'et-description'));
       if (withDetails) {

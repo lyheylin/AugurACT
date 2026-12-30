@@ -240,6 +240,21 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
   grab bar beside them to drag it to its place in its own list; let go anywhere else and it goes back. An
   encounter dragged onto another folder (or Unorganized) moves there. A zone's head has a grab bar too, but zones
   stay alphabetical: dragging one onto another folder moves all its encounters in that place there.
+- **Untold dungeons are recorded per stage band.** A fight in an Untold dungeon is listed under its zone with the
+  band of the stage it was at (`Keramos Caverns: Primordial Strata [Untold Heroic] (Stages 1-5)`, and `stage 3`
+  beside it), since the mechanics change every few stages. "Add +" records it in that band, or, by choice, in the
+  dungeon's **base** (the zone without a band), which every band inherits from; a fight with no stage in the log
+  can only go to the base. Encounters recorded before bands existed are in the base. The first time a dungeon is
+  added, the dialog asks how many stages share the same mechanics (5 this expansion, 20 the last; from 1 to 100),
+  and `Config\AugurACT.settings.json` keeps it; until then, fights are listed in bands of 5. A row shows
+  "View encounter →" only when its own band has the encounter.
+- **Later bands inherit.** An encounter in a band also shows, read-only and marked with their band, the event
+  texts, buffs and detrimentals the same bosses have in the base and earlier bands, and their NPCs' flags as a
+  faded yes. The nearest band wins, and the encounter's own entries replace inherited ones with the same text or
+  name. "Edit here" (or "Update" and "Trigger +" from a fight) gives the band its own copy, with the inherited
+  text's description, timer and triggers. In a fight's list, an inherited text counts as recorded, and "Add +" on
+  a text finds the nearest band (or the base) that has the fight's bosses when its own band doesn't. Exporting
+  one band leaves out what it inherits; export the base and earlier bands with it to keep everything.
 - **Every other NPC in the fight is an add**, listed under the encounter. The red cross at the end of its row
   removes one; a later fight it shows up in records it again.
 - **Each NPC carries its own mechanic flags.** Today that is only `releasesBarrage`: yes once any recorded fight
@@ -262,7 +277,7 @@ Separate from the catalog above, the plugin keeps the user's own record of encou
 - **Triggers** (`triggers` under an event text: regex, sound, soundData, category, restrictToZone, timer,
   timerName, resultsTab). "Trigger +" on a text in either list opens a dialog with the regex filled in and checked
   against the fight's lines (or the saved `line`); sound is none or TTS; "Add zone" fills the category with the
-  encounter's zone. From a fight's list it saves into the recorded encounter, adding the text if it isn't listed
+  encounter's zone (without a stage band, so ACT's "Restrict to category zone" matches it). From a fight's list it saves into the recorded encounter, adding the text if it isn't listed
   yet. Each text also saves a `line` from the fight it came from, with no one's name in it (each `{player}` value
   is written `Player`, a player link `\aPC 0 Player:`; a line that doesn't fit the text isn't kept), so the data
   can be shared, and the `regex` a new trigger starts from (rebuilt on load). A text keeps as many triggers as are

@@ -214,7 +214,7 @@ public class EncounterExportTests
         Assert.Equal(new[] { Untold, Untold + " (Stages 1-5)" }, mine.Encounters.Select(e => e.Zone).Order());
         var inherited = EncounterInheritance.Build(mine).Single();
         Assert.Equal(("Molkyrn begins to glow!", Untold), (inherited.EventTexts.Single().Entry.Text, inherited.EventTexts.Single().From));
-        Assert.Equal("Molkyrn", inherited.Npcs.Single().Entry.Name);
+        Assert.Equal("Molkyrn", inherited.Npcs.Single(n => n.Entry.ReleasesBarrage).Entry.Name);
 
         // Replacing the data with it works too: it is the base, with nothing to inherit.
         var replaced = export.ToStore(new EncounterStore(), _ => "");

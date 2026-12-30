@@ -278,25 +278,52 @@ window.AugurUtil = (() => {
     return cell;
   }
 
-  // Recorded encounters (in the encounters data) in the fight's zone whose bosses appear in it, best first. The
-  // fight's names are ACT's title and, once analyzed, the NPCs in its summary.
-  // Untold dungeon zones carry their stage band: "Zone [Untold Heroic] (Stages 6-10)". baseZone is the zone as ACT
-  // and the game name it (for trigger categories); bandOf the band, like "Stages 6-10", or the zone when it has none.
-  // A zone without a band is the base every band inherits from, so bandOf names it "base".
-  const BAND = /^(.+) \((Stages? \d+(?:-\d+)?)\)$/;
-  const baseZone = (zone) => (zone || '').match(BAND)?.[1] ?? (zone || '');
-  const bandOf = (zone) => (zone || '').match(BAND)?.[2] ?? 'base';
-  const isUntold = (zone) => /\[Untold\b/.test(zone || '');
-  // As Core's UntoldStages.WithBand: "Zone (Stages 6-10)" for stage 7 in bands of 5.
+  // Untold dungeon zones carry their stage band: "Zone [Untold Heroic] (Stages 6-10)". The format is Core's
+  // (UntoldStages), sent in the page config as untoldBands, so the page never keeps its own copy. baseZone is the
+  // zone as ACT and the game name it (for trigger categories); a zone without a band is the base every band
+  // inherits from, so bandOf (the band's label, like "Stages 6-10") names it "base", and bandFirst gives it 0.
+  let bandRules = null;
+  function bands() {
+    const config = window.AugurPage?.config?.untoldBands;
+    if (!config) return null;
+    if (bandRules?.config !== config) {
+      bandRules = { config, band: new RegExp(config.bandPattern), untold: new RegExp(config.untoldPattern) };
+    }
+    return bandRules;
+  }
+  const readBand = (zone) => (bands() ? (zone || '').match(bands().band)?.groups : null) || null;
+  const baseZone = (zone) => readBand(zone)?.zone ?? (zone || '');
+  const bandFirst = (zone) => Number(readBand(zone)?.first || 0);
+  const bandOf = (zone) => (readBand(zone) ? zone.slice(baseZone(zone).length + 2, -1) : 'base');
+  const isUntold = (zone) => !!bands()?.untold.test(zone || '');
+
+  // The zone with the band a stage is in, for bands of width stages (UntoldStages.WithBand).
   function withBand(zone, stage, width) {
+    const { rangeLabel, singleLabel } = bands().config;
     const first = Math.floor((Math.max(stage, 1) - 1) / width) * width + 1;
-    return `${zone} (${width === 1 ? `Stage ${first}` : `Stages ${first}-${first + width - 1}`})`;
+    const label = (width === 1 ? singleLabel : rangeLabel).replace('{first}', first).replace('{last}', first + width - 1);
+    return `${zone} (${label})`;
   }
 
-  // An Untold fight matches its band's records, or the base's when its band has none of its bosses.
-  function matchRecords(encounter, summary) {
-    const own = matchIn(encounter.zone, encounter, summary);
-    return own.length || baseZone(encounter.zone) === encounter.zone ? own : matchIn(baseZone(encounter.zone), encounter, summary);
+  // Recorded encounters (in the encounters data) in the fight's zone whose bosses appear in it, best first. The
+  // fight's names are ACT's title and, once analyzed, the NPCs in its summary. Unless exact, an Untold fight whose
+  // band has none of them falls back as inheritance does (EncounterInheritance): the nearest earlier band, then
+  // the base.
+  function matchRecords(encounter, summary, { exact = false } = {}) {
+    const zone = encounter.zone || '';
+    const own = matchIn(zone, encounter, summary);
+    const first = bandFirst(zone);
+    if (own.length || exact || !first) return own;
+    const base = baseZone(zone).toLowerCase();
+    const records = window.AugurPage.ctx?.getData()?.encounters || [];
+    const earlier = [...new Set(records.map((r) => r.zone))]
+      .filter((z) => baseZone(z).toLowerCase() === base && bandFirst(z) < first)
+      .sort((a, b) => bandFirst(b) - bandFirst(a));
+    for (const z of earlier) {
+      const found = matchIn(z, encounter, summary);
+      if (found.length) return found;
+    }
+    return [];
   }
 
   function matchIn(zoneName, encounter, summary) {

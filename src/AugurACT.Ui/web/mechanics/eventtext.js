@@ -8,7 +8,7 @@
 // steady timer (EventTextTimer in Core) shows its interval. A line that names players drops a line from its mark
 // to each of their lanes, ending in a dot. Data: summary.eventTexts (EventTextGroup).
 (() => {
-  const { make, fillLines, plural, removeCell } = window.AugurUtil;
+  const { make, fillLines, plural, removeCell, bandOf } = window.AugurUtil;
   const texts = window.AugurEventTexts;
   const NARRATION = 'Narration';
 
@@ -153,10 +153,11 @@
           actions.className = 'et-actions';
           if (ctx.host) {
             // Already recorded: the same dialog updates its description and timer.
-            const add = make('button', entry ? 'et-add et-recorded' : 'et-add', entry ? 'Update' : 'Add +');
+            // An inherited one (entry.from) is added to this band as its own copy, as the dialog says.
+            const add = make('button', entry ? 'et-add et-recorded' : 'et-add', entry && !entry.from ? 'Update' : 'Add +');
             add.type = 'button';
             add.title = entry?.from
-              ? `${record.name} inherits this from ${window.AugurUtil.bandOf(entry.from)}: ${entry.text}. Click to give this band its own copy.`
+              ? `${record.name} inherits this from ${bandOf(entry.from)}: ${entry.text}. Click to give this band its own copy.`
               : entry
               ? `${record.name} lists this as: ${entry.text}. Click to update its description or timer.`
               : 'Add this text to the encounter in the encounters data';

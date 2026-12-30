@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace AugurACT.Cli.Commands;
@@ -19,17 +18,7 @@ internal static class TextsCommand
 
         var options = TimelineCommand.Options(data);
         var timer = Stopwatch.StartNew();
-        var stages = LogFiles.ReadStages(files);
-        var results = new ConcurrentBag<TimelinePage.Fight>();
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
-        {
-            foreach (var fight in TimelineCommand.Scan(file, options, s => s.EventTexts.Count > 0, stages[file]))
-            {
-                results.Add(fight);
-            }
-        });
-
-        var fights = results.OrderBy(f => f.Start).ThenBy(f => f.Source, StringComparer.Ordinal).ToList();
+        var fights = TimelineCommand.ScanAll(files, options, TimelineCommand.Settings(data), s => s.EventTexts.Count > 0);
         foreach (var fight in fights)
         {
             var at = DateTimeOffset.FromUnixTimeSeconds(fight.Start).ToLocalTime();

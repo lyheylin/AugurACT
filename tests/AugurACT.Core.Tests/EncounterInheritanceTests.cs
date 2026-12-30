@@ -42,7 +42,7 @@ public class EncounterInheritanceTests
         Assert.Equal(new[] { Band1 }, inherited.From);
         Assert.Equal("Molkyrn roars.", Assert.Single(inherited.EventTexts).Entry.Text);
         Assert.Equal("Molten Grip", Assert.Single(inherited.Effects).Entry.Name);
-        Assert.Equal("Molkyrn", Assert.Single(inherited.Npcs).Entry.Name);
+        Assert.Equal(("Molkyrn", true), (Assert.Single(inherited.Npcs).Entry.Name, inherited.Npcs[0].Entry.ReleasesBarrage));
         Assert.DoesNotContain(EncounterInheritance.Build(store), i => i.Name == "Zevara T'Lev" || i.Zone == Band1);
     }
 
@@ -170,5 +170,25 @@ public class EncounterInheritanceTests
         // The base itself inherits nothing.
         Assert.DoesNotContain(EncounterInheritance.Build(store), i => i.Zone == Zone);
     }
-}
 
+    [Fact]
+    public void EveryEarlierNpcIsSentNearestFirstForItsFlags()
+    {
+        var store = new EncounterStore
+        {
+            Encounters =
+            {
+                Record(Zone, "Molkyrn", barrage: true),
+                Record(Band1, "Molkyrn"),
+                Record(Band2, "Molkyrn"),
+            },
+        };
+        store.Encounters[1].Adds.Add(new NpcRecord { Name = "a slag add" });
+
+        var npcs = Of(store, Band2, "Molkyrn").Npcs;
+
+        // Band 1 says no and the base yes: the page takes the first "yes", as flags only ever turn on.
+        Assert.Equal(new[] { ("Molkyrn", Band1, false), ("a slag add", Band1, false), ("Molkyrn", Zone, true) },
+            npcs.Select(n => (n.Entry.Name, n.From, n.Entry.ReleasesBarrage)));
+    }
+}

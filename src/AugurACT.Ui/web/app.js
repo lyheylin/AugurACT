@@ -263,9 +263,10 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-// The recorded encounter this fight is, if the encounters data has it.
+// The recorded encounter this fight is, if the encounters data has it. Exact: an Untold fight whose band doesn't
+// have it yet offers "Add +", even when the base or an earlier band has its bosses.
 function recordOf(encounter) {
-  return window.AugurUtil.matchRecords(encounter, encounter.summary)[0] || null;
+  return window.AugurUtil.matchRecords(encounter, encounter.summary, { exact: true })[0] || null;
 }
 
 // Also run when the encounters data changes. Left alone while an add is saving.
@@ -563,14 +564,15 @@ function onEncounterNpcs(data) {
 // An Untold dungeon's fight goes to its stage band, or to the base every band inherits from. The first time a
 // dungeon is added, its stages per band are asked too (the plugin's settings keep them). Without a stage from the
 // log, only the base is possible.
+const widthLimits = () => window.AugurPage.config.untoldBands; // { defaultWidth, maxWidth }
+
 function showUntoldChoice(untold) {
   $('update-untold').hidden = !untold;
   if (!untold) return;
-  const asking = untold.bandWidth == null;
-  $('update-width-row').hidden = !asking;
+  $('update-width-row').hidden = untold.bandWidth != null;
   $('update-width-zone').textContent = untold.baseZone;
-  $('update-width').max = String(untold.maxWidth);
-  $('update-width').value = String(untold.bandWidth ?? untold.defaultWidth);
+  $('update-width').max = String(widthLimits().maxWidth);
+  $('update-width').value = String(untold.bandWidth ?? widthLimits().defaultWidth);
   $('update-where-band').disabled = !untold.stage;
   $('update-where-band').checked = !!untold.stage;
   $('update-where-base').checked = !untold.stage;
@@ -582,17 +584,17 @@ function chosenWidth(encounter = pendingUpdate) {
   if (!untold) return null;
   if (untold.bandWidth != null) return untold.bandWidth;
   const value = Number($('update-width').value);
-  return Number.isInteger(value) && value >= 1 && value <= untold.maxWidth ? value : null;
+  return Number.isInteger(value) && value >= 1 && value <= widthLimits().maxWidth ? value : null;
 }
 
-// The zone the save goes to.
+// True when an Untold fight goes to the base: chosen, or the only choice without a stage from the log.
+const toBase = (untold) => $('update-where-base').checked || !untold.stage;
+
+// The zone the save goes to. For an Untold fight's band, only called once chosenWidth is valid.
 function chosenZone(encounter = pendingUpdate) {
   const untold = encounter.untold;
-  const zone = encounter.npcZone || encounter.zone || '(unknown zone)';
-  if (!untold) return zone;
-  if ($('update-where-base').checked || !untold.stage) return untold.baseZone;
-  const width = chosenWidth(encounter);
-  return width ? withBand(untold.baseZone, untold.stage, width) : zone;
+  if (!untold) return encounter.npcZone || encounter.zone || '(unknown zone)';
+  return toBase(untold) ? untold.baseZone : withBand(untold.baseZone, untold.stage, chosenWidth(encounter));
 }
 
 for (const id of ['update-width', 'update-where-band', 'update-where-base']) $(id).addEventListener('input', previewUpdate);
@@ -623,7 +625,7 @@ function previewUpdate() {
     return;
   }
   if (untold && !width) {
-    preview.textContent = `Stages per band must be a whole number from 1 to ${untold.maxWidth}.`;
+    preview.textContent = `Stages per band must be a whole number from 1 to ${widthLimits().maxWidth}.`;
     return;
   }
   const zone = chosenZone();
@@ -666,7 +668,7 @@ dialog.querySelector('form').addEventListener('submit', (event) => {
     id: encounter.id,
     bosses,
     folder: action === 'add-to' ? $('update-folder').value : null,
-    ...(untold ? { base: chosenZone(encounter) === untold.baseZone, bandWidth: untold.bandWidth == null ? chosenWidth(encounter) : null } : {}),
+    ...(untold ? { base: toBase(untold), bandWidth: untold.bandWidth == null ? chosenWidth(encounter) : null } : {}),
   });
 });
 

@@ -15,8 +15,6 @@ namespace AugurACT.Core.Host
     [DataContract]
     public sealed class PluginSettings
     {
-        public const int MaxBandWidth = 100;
-
         private object gate = new object();
 
         [DataMember(Name = "untoldBands", Order = 0)]
@@ -31,7 +29,7 @@ namespace AugurACT.Core.Host
 
             var settings = EncounterStore.FromJson<PluginSettings>(File.ReadAllText(path));
             settings.untoldBands ??= new List<UntoldBandSetting>();
-            settings.untoldBands.RemoveAll(b => string.IsNullOrWhiteSpace(b.Zone) || b.Width < 1 || b.Width > MaxBandWidth);
+            settings.untoldBands.RemoveAll(b => string.IsNullOrWhiteSpace(b.Zone) || b.Width < 1 || b.Width > UntoldStages.MaxBandSize);
             return settings;
         }
 
@@ -46,17 +44,15 @@ namespace AugurACT.Core.Host
         // The stages per band set for the dungeon (ACT's zone name, without a band), or null when not set yet.
         public int? BandWidth(string? zone)
         {
-            var name = UntoldStages.BaseZone(zone);
             lock (gate)
             {
-                return untoldBands.FirstOrDefault(b => string.Equals(b.Zone, name, StringComparison.OrdinalIgnoreCase))?.Width;
+                return Find(UntoldStages.BaseZone(zone))?.Width;
             }
         }
 
         public int BandWidthOrDefault(string? zone) => BandWidth(zone) ?? UntoldStages.DefaultBandSize;
 
-        // False when it was already set to that.
-        public bool SetBandWidth(string? zone, int width)
+        public void SetBandWidth(string? zone, int width)
         {
             var name = UntoldStages.BaseZone(zone);
             if (name.Length == 0)
@@ -64,19 +60,14 @@ namespace AugurACT.Core.Host
                 throw new ArgumentException("The dungeon needs a zone name.");
             }
 
-            if (width < 1 || width > MaxBandWidth)
+            if (width < 1 || width > UntoldStages.MaxBandSize)
             {
-                throw new ArgumentException($"Stages per band must be from 1 to {MaxBandWidth}.");
+                throw new ArgumentException($"Stages per band must be from 1 to {UntoldStages.MaxBandSize}.");
             }
 
             lock (gate)
             {
-                var setting = untoldBands.FirstOrDefault(b => string.Equals(b.Zone, name, StringComparison.OrdinalIgnoreCase));
-                if (setting?.Width == width)
-                {
-                    return false;
-                }
-
+                var setting = Find(name);
                 if (setting == null)
                 {
                     untoldBands.Add(new UntoldBandSetting { Zone = name, Width = width });
@@ -86,10 +77,10 @@ namespace AugurACT.Core.Host
                 {
                     setting.Width = width;
                 }
-
-                return true;
             }
         }
+
+        private UntoldBandSetting? Find(string zone) => untoldBands.FirstOrDefault(b => EncounterFolders.SameZone(b.Zone, zone));
 
         [OnDeserializing]
         private void OnDeserializing(StreamingContext context)

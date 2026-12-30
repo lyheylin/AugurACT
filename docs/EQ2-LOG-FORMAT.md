@@ -51,6 +51,33 @@ The ACT parser's regexes (`ACT_English_Parser.cs`, around line 335) are the refe
 
 Numbers appear scaled (`1.2B`) and in full (`7,438,675,968`, `476528345`), sometimes on the same line.
 
+### Untold dungeons
+
+An Untold dungeon ("[Untold Heroic]" in the zone name) is run at a stage the group commits to after entering a
+new instance, by hailing Porcelayne the Poppet Master and paying poppets. ACT doesn't record the stage; the log
+does, once per instance (from Keramos Caverns: Primordial Strata, where every commit seen so far was stage 1):
+
+```
+You have entered Keramos Caverns: Primordial Strata [Untold Heroic].
+This instance will expire in 3 days.
+\#00FF00The daily mission for Keramos Caverns: Primordial Strata [Untold Heroic] can only be granted after committing the stage, should you qualify.
+\aNPC 108068 Porcelayne the Poppet Master:Porcelayne the Poppet Master\/a says, "Do you commit to stage 1, poppets?"
+Your zone reuse timer for Keramos Caverns: Primordial Strata [Untold Heroic] has been set. You can leave and re-enter this instance for the next 3 days.
+\#FF0DF9The decision is unanimous! The stage has been set to 1!
+\aNPC 108068 Porcelayne the Poppet Master:Porcelayne the Poppet Master\/a says, "Good luck little poppets."
+\aNPC 108068 Porcelayne the Poppet Master:Porcelayne the Poppet Master\/a departs from this dimension.
+```
+
+- **The stage line doesn't name the zone.** It belongs to the zone last entered.
+- **The stage belongs to the instance.** Leaving and entering it again (later that night, or the next day, when
+  "will expire in 2 days 20 hours") doesn't repeat the commit, so the last stage set for the zone still holds.
+- **A reset charge starts a new instance**, whose stage is unknown until its own commit:
+  `You use a zone reset charge to reset your entrance timer for Keramos Caverns: Primordial Strata [Untold Heroic].`
+- "This instance will expire in 3 days" is rounded, so it can't tell a new instance from one entered again soon
+  after.
+
+`UntoldStages` reads these lines (see Architecture).
+
 ## Boss behavior signals
 
 These lines are rare, and they're the most valuable for this plugin. In the sampled raid, the boss produced

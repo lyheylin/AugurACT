@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using AugurACT.Core.Encounters;
+using AugurACT.Core.Host;
 using AugurACT.Core.Mechanics;
 
 namespace AugurACT.Cli.Commands;
@@ -27,17 +28,7 @@ internal static class TimelineCommand
         }
 
         var timer = Stopwatch.StartNew();
-        var stages = LogFiles.ReadStages(files);
-        var results = new ConcurrentBag<TimelinePage.Fight>();
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
-        {
-            foreach (var fight in Scan(file, options, s => s.MechanicEvents > 0, stages[file]))
-            {
-                results.Add(fight);
-            }
-        });
-
-        var fights = results.OrderBy(f => f.Start).ThenBy(f => f.Source, StringComparer.Ordinal).ToList();
+        var fights = ScanAll(files, options, Settings(data), s => s.MechanicEvents > 0);
         TimelinePage.Write(html, "Encounter timeline", fights);
         Console.WriteLine($"{files.Count} files, {fights.Count} fights with mechanics in {timer.Elapsed.TotalSeconds:F1}s");
         Console.WriteLine($"Timeline {html}. It contains player names, so don't share or commit it.");
@@ -48,9 +39,45 @@ internal static class TimelineCommand
     // Config\AugurACT.encounters.json, if one is given.
     public static ScanOptions Options(string? data) => data == null ? ScanOptions.None : ScanOptions.From(EncounterStore.Load(data));
 
-    // Fights of at least MinFightSeconds whose summary passes keep. With stages, an Untold dungeon's zone has the
-    // stage band the fight was in behind it, and the fight its stage, as the plugin's list shows them.
-    public static IEnumerable<TimelinePage.Fight> Scan(string path, ScanOptions options, Func<EncounterSummary, bool> keep, UntoldStages? stages = null)
+    // The plugin's settings (like each Untold dungeon's stages per band), from AugurACT.settings.json beside the
+    // encounters data file, if there is one.
+    public static PluginSettings Settings(string? data)
+    {
+        var path = data == null ? null : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(data)) ?? "", "AugurACT.settings.json");
+        return path == null ? new PluginSettings() : PluginSettings.Load(path);
+    }
+
+    // Every file's fights that pass keep, in time order, read in parallel. An Untold dungeon's fight gets its zone with
+    // the stage band behind it and its stage, as the plugin's list shows them. Stages are found while the fights
+    // are (UntoldStages, one per character), and applied once every file is read, since a stage committed in one
+    // file holds for the instance in the next.
+    public static List<TimelinePage.Fight> ScanAll(IReadOnlyList<string> files, ScanOptions options, PluginSettings settings, Func<EncounterSummary, bool> keep)
+    {
+        var stagesOf = files.GroupBy(f => LogFiles.LoggerName(f) ?? f)
+            .SelectMany(g => { var stages = new UntoldStages(); return g.Select(f => (File: f, Stages: stages)); })
+            .ToDictionary(p => p.File, p => p.Stages);
+        var results = new ConcurrentBag<(UntoldStages Stages, TimelinePage.Fight Fight)>();
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
+        {
+            foreach (var fight in Scan(file, options, keep, stagesOf[file].NewReader()))
+            {
+                results.Add((stagesOf[file], fight));
+            }
+        });
+
+        return results
+            .Select(r => r.Fight with
+            {
+                Zone = r.Fight.Zone == null ? null : r.Stages.Label(r.Fight.Zone, r.Fight.Start, settings.BandWidthOrDefault(r.Fight.Zone)),
+                Stage = UntoldStages.IsUntold(r.Fight.Zone) ? r.Stages.StageAt(r.Fight.Zone, r.Fight.Start) : null,
+            })
+            .OrderBy(f => f.Start).ThenBy(f => f.Source, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    // Fights of at least MinFightSeconds whose summary passes keep, with ACT's zone names. Lines also go to stages,
+    // when given; a stage committed before the file's first zone entry isn't tied to a zone.
+    public static IEnumerable<TimelinePage.Fight> Scan(string path, ScanOptions options, Func<EncounterSummary, bool> keep, UntoldStages.Reader? stages = null)
     {
         var self = LogFiles.LoggerName(path);
         var open = new List<(LogFight Fight, EncounterSummary.Builder Builder, Dictionary<string, int> Npcs)>();
@@ -73,6 +100,7 @@ internal static class TimelineCommand
         });
         foreach (var raw in File.ReadLines(path))
         {
+            stages?.Feed(raw);
             splitter.Feed(raw);
         }
 
@@ -87,9 +115,7 @@ internal static class TimelineCommand
             var summary = builder.Finish();
             if (keep(summary))
             {
-                var zone = stages == null || fight.Zone == null ? fight.Zone : stages.Label(fight.Zone, fight.Start);
-                var stage = stages?.StageAt(fight.Zone, fight.Start);
-                yield return new TimelinePage.Fight(Title(fight, npcs, summary.Players), zone, Path.GetFileName(path), fight.Start, fight.End, summary, stage);
+                yield return new TimelinePage.Fight(Title(fight, npcs, summary.Players), fight.Zone, Path.GetFileName(path), fight.Start, fight.End, summary);
             }
         }
     }

@@ -38,37 +38,10 @@
     const body = table.createTBody();
     const units = []; // each effect's row, for dragging
     for (const [index, effect] of effects.entries()) {
-      const row = body.insertRow();
+      const { row, actions } = effectRow(body, record, effect);
       units.push([row]);
-      row.insertCell().appendChild(iconOf(effect.icon, 'fx-icon'));
-
-      const main = row.insertCell();
-      main.className = 'fx-main';
-      const title = make('div', 'fx-title');
-      title.append(make('strong', null, effect.name), kindTag(effect.kind));
-      main.appendChild(title);
-      if (effect.description) main.appendChild(withRefs(effect.description, record, 'fx-description'));
-      if (effect.notes) main.appendChild(withRefs(effect.notes, record, 'fx-notes'));
-
-      const shots = row.insertCell();
-      shots.className = 'fx-shots';
-      for (const file of effect.screenshots || []) shots.appendChild(thumbnail(file, effect.name));
-
-      const actions = row.insertCell();
-      actions.className = 'fx-actions';
       if (!ctx()?.host) continue;
-      for (const [label, title, run] of [
-        ['Edit', 'Change it, or add screenshots', () => open(record, effect)],
-      ]) {
-        const button = make('button', null, label);
-        button.type = 'button';
-        button.title = title;
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          run();
-        });
-        actions.appendChild(button);
-      }
+      actions.appendChild(actionButton('Edit', 'Change it, or add screenshots', () => open(record, effect)));
       const order = row.insertCell();
       order.className = 'order-cell';
       order.appendChild(orderButtons(index, effects.length,
@@ -91,33 +64,44 @@
     const table = make('table', 'fx-table');
     const body = table.createTBody();
     for (const effect of effects) {
-      const row = body.insertRow();
-      row.className = 'inherited-row';
-      row.insertCell().appendChild(iconOf(effect.icon, 'fx-icon'));
-      const main = row.insertCell();
-      main.className = 'fx-main';
-      const title = make('div', 'fx-title');
-      title.append(make('strong', null, effect.name), kindTag(effect.kind), make('span', 'from-band', `From ${bandOf(effect.from)}`));
-      main.appendChild(title);
-      if (effect.description) main.appendChild(withRefs(effect.description, record, 'fx-description'));
-      if (effect.notes) main.appendChild(withRefs(effect.notes, record, 'fx-notes'));
-      const shots = row.insertCell();
-      shots.className = 'fx-shots';
-      for (const file of effect.screenshots || []) shots.appendChild(thumbnail(file, effect.name));
-      const actions = row.insertCell();
-      actions.className = 'fx-actions';
-      if (!ctx()?.host) continue;
-      const button = make('button', null, 'Edit here');
-      button.type = 'button';
-      button.title = `Give ${bandOf(record.zone)} its own copy of ${effect.name} to change`;
-      button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        open(record, effect);
-      });
-      actions.appendChild(button);
+      const { actions } = effectRow(body, record, effect, effect.from);
+      if (ctx()?.host) actions.appendChild(actionButton('Edit here', `Give ${bandOf(record.zone)} its own copy of ${effect.name} to change`, () => open(record, effect)));
     }
     wrap.appendChild(table);
     return wrap;
+  }
+
+  // An effect's row: icon, name and kind (and the band it comes from, when inherited), description, notes and
+  // screenshots, then an empty actions cell for the caller.
+  function effectRow(body, record, effect, from = null) {
+    const row = body.insertRow();
+    if (from) row.className = 'inherited-row';
+    row.insertCell().appendChild(iconOf(effect.icon, 'fx-icon'));
+    const main = row.insertCell();
+    main.className = 'fx-main';
+    const title = make('div', 'fx-title');
+    title.append(make('strong', null, effect.name), kindTag(effect.kind));
+    if (from) title.appendChild(make('span', 'from-band', `From ${bandOf(from)}`));
+    main.appendChild(title);
+    if (effect.description) main.appendChild(withRefs(effect.description, record, 'fx-description'));
+    if (effect.notes) main.appendChild(withRefs(effect.notes, record, 'fx-notes'));
+    const shots = row.insertCell();
+    shots.className = 'fx-shots';
+    for (const file of effect.screenshots || []) shots.appendChild(thumbnail(file, effect.name));
+    const actions = row.insertCell();
+    actions.className = 'fx-actions';
+    return { row, actions };
+  }
+
+  function actionButton(label, title, run) {
+    const button = make('button', null, label);
+    button.type = 'button';
+    button.title = title;
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      run();
+    });
+    return button;
   }
 
   function kindTag(kind) {

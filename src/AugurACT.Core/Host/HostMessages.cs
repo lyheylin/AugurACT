@@ -214,6 +214,10 @@ namespace AugurACT.Core.Host
         // Where the page loads buff and detrimental images from (EffectImages).
         [DataMember(Name = "effectImages", Order = 2)]
         public string EffectImages { get; set; } = $"https://{Effects.EffectImages.VirtualHost}/";
+
+        // How Untold dungeon zones carry their stage band (UntoldStages).
+        [DataMember(Name = "untoldBands", Order = 3)]
+        public UntoldBandConfig UntoldBands { get; set; } = new UntoldBandConfig();
     }
 
     // One ACT encounter, without its analysis.
@@ -414,14 +418,9 @@ namespace AugurACT.Core.Host
         [DataMember(Name = "stage", Order = 1, EmitDefaultValue = false)]
         public int? Stage { get; set; }
 
-        // The dungeon's stages per band from the settings; null when not set yet, and the dialog asks.
+        // The dungeon's stages per band from the settings; null when not set yet, and the dialog asks (within the
+        // limits in UntoldBandConfig).
         [DataMember(Name = "bandWidth", Order = 2)]
         public int? BandWidth { get; set; }
-
-        [DataMember(Name = "defaultWidth", Order = 3)]
-        public int DefaultWidth { get; set; } = UntoldStages.DefaultBandSize;
-
-        [DataMember(Name = "maxWidth", Order = 4)]
-        public int MaxWidth { get; set; } = PluginSettings.MaxBandWidth;
     }
 }
