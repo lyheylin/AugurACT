@@ -103,6 +103,12 @@ tr.encounter:hover { background: var(--hover); }
 tr.encounter.expanded { background: var(--selected); }
 tr.encounter.expanded td { border-bottom-color: transparent; }
 tr.encounter.pending td.num { color: var(--muted); font-weight: normal; }
+/* Search in the Encounters tab: every match is tinted, the current one outlined. */
+.search-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+#search { font: inherit; padding: 3px 8px; min-width: 260px; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--fg); }
+tr.encounter mark { background: color-mix(in srgb, #f2c94c 45%, transparent); color: inherit; border-radius: 2px; }
+tr.encounter.search-current { outline: 2px solid var(--accent); outline-offset: -2px; }
+tr.encounter.search-current mark { background: #f2c94c; color: #1d2127; }
 td.action { padding: 2px 8px; }
 td.action button { padding: 1px 8px; font-size: 12px; }
 td.action button.recorded { color: var(--accent); border-color: var(--accent); }

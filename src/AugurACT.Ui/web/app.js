@@ -15,6 +15,7 @@ const mechanics = window.AugurTimeline.mechanics;
 const host = window.chrome?.webview;
 const encounters = new Map(); // id -> encounter
 const rows = document.querySelector('#encounters tbody');
+const rowEncounters = new WeakMap(); // row -> encounter
 let expanded = null; // { encounter, row, detailRow, detail, timeline }
 const panelOpen = new Map(); // panel name -> open; kept while switching encounters
 const markerShown = new Map(); // mechanic key -> marks shown; kept while switching encounters
@@ -133,6 +134,7 @@ function upsert(info, prepend) {
   });
 
   encounter.row = row;
+  rowEncounters.set(row, encounter);
   if (prepend) rows.prepend(row);
   else rows.appendChild(row);
   fillRow(encounter);
@@ -154,12 +156,109 @@ function fillRow(encounter) {
     ...columns.map((column) => (summary ? column.value(summary) || '' : waiting)),
   ];
   cells.forEach((text, i) => { row.cells[i].textContent = text; });
+  paintSearch(encounter);
   row.cells[0].title = encounter.title;
   row.cells[1].title = encounter.zone || '';
   row.classList.toggle('pending', encounter.state === 'pending');
   row.title = encounter.state === 'error' ? `${encounter.error} Click to try again.` : encounter.source || '';
   fillAction(encounter);
 }
+
+// ---- search ----
+
+// Finds fights by encounter (mob) or zone name; event texts aren't searched. Ctrl+F goes to the box; Enter, F3 or
+// Ctrl+F again moves to the next match, with Shift to the previous. Every match is tinted; the current one is
+// outlined and scrolled to.
+let searchCurrent = null; // the encounter of the current match
+
+const searchQuery = () => $('search').value.trim().toLowerCase();
+const searchFields = (encounter) => [encounter.title || '', encounter.zone || ''];
+const isMatch = (encounter, query) => !!query && searchFields(encounter).some((text) => text.toLowerCase().includes(query));
+
+// The matching fights, in table order.
+function searchMatches(query = searchQuery()) {
+  if (!query) return [];
+  return [...rows.children].map((row) => rowEncounters.get(row)).filter((e) => e && isMatch(e, query));
+}
+
+// The encounter and zone cells, with the query marked in them, and the row's match state.
+function paintSearch(encounter, query = searchQuery()) {
+  const { row } = encounter;
+  searchFields(encounter).forEach((text, i) => {
+    const cell = row.cells[i];
+    const at = query ? text.toLowerCase().indexOf(query) : -1;
+    if (at < 0) {
+      if (cell.firstElementChild || cell.textContent !== text) cell.textContent = text;
+      return;
+    }
+    cell.replaceChildren(text.slice(0, at), make('mark', null, text.slice(at, at + query.length)), text.slice(at + query.length));
+  });
+  row.classList.toggle('search-current', !!query && encounter === searchCurrent);
+  scheduleSearchStatus();
+}
+
+let statusQueued = false;
+function scheduleSearchStatus() {
+  if (statusQueued) return;
+  statusQueued = true;
+  queueMicrotask(() => {
+    statusQueued = false;
+    const query = searchQuery();
+    const matches = searchMatches(query);
+    const at = matches.indexOf(searchCurrent);
+    $('search-status').textContent = !query ? ''
+      : !matches.length ? 'No matches'
+        : at < 0 ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`
+          : `${at + 1} of ${matches.length}`;
+  });
+}
+
+// Moves the current match by step (1 next, -1 previous, 0 stays on it while it still matches), wrapping around.
+function searchStep(step) {
+  const query = searchQuery();
+  const matches = searchMatches(query);
+  const previous = searchCurrent;
+  const at = matches.indexOf(searchCurrent);
+  if (!matches.length) searchCurrent = null;
+  else if (at < 0) searchCurrent = step < 0 ? matches[matches.length - 1] : matches[0];
+  else searchCurrent = matches[(at + step + matches.length) % matches.length];
+  for (const encounter of encounters.values()) paintSearch(encounter, query);
+  scheduleSearchStatus();
+  if (searchCurrent && (searchCurrent !== previous || step)) searchCurrent.row.scrollIntoView({ block: 'center' });
+}
+
+$('search').addEventListener('input', () => searchStep(0));
+$('search').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    searchStep(event.shiftKey ? -1 : 1);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    if ($('search').value) {
+      $('search').value = '';
+      searchStep(0);
+    } else {
+      $('search').blur();
+    }
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if ($('encounters-view').hidden || document.querySelector('dialog[open]')) return;
+  const box = $('search');
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+    event.preventDefault();
+    if (document.activeElement === box && box.value.trim()) {
+      searchStep(event.shiftKey ? -1 : 1);
+    } else {
+      box.focus();
+      box.select();
+    }
+  } else if (event.key === 'F3' && searchQuery()) {
+    event.preventDefault();
+    searchStep(event.shiftKey ? -1 : 1);
+  }
+});
 
 // The recorded encounter this fight is, if the encounters data has it.
 function recordOf(encounter) {
@@ -852,7 +951,7 @@ function folderDrops(place, run) {
 // the user's order.
 function zoneBlocks(place, records, ordered, placeable) {
   // Inside ACT, each row ends in its Move / Copy, order arrows and remove cross, as event text rows do.
-  const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Adds', 'num'], ['Fights', 'num'], ['Last updated'],
+  const headers = [['Encounter'], ...dataFlags.map((f) => [f.header, 'center']), ['Last updated'],
     ...(host ? [[''], [''], ['']] : [])];
   return byZone(records).map(({ zone, list }) => {
     // Zones stay alphabetical: dragging one (all its encounters here) only moves it to another folder.
@@ -895,8 +994,6 @@ function recordRow(body, record, place, index, count, columns, ordered, placeabl
       host && only ? (value) => setFlag(record, only, flag, value) : null,
       only ? '' : 'Yes when any boss is; change it per boss when the encounter is expanded.'));
   }
-  Object.assign(row.insertCell(), { className: 'num', textContent: String(record.adds.length) });
-  Object.assign(row.insertCell(), { className: 'num', textContent: String(record.updates) });
   row.insertCell().textContent = record.updated || '';
   if (host) {
     const actions = row.insertCell();

@@ -27,6 +27,11 @@
   <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
 
   <section id="encounters-view" role="tabpanel" aria-labelledby="tab-encounters">
+    <div class="search-bar">
+      <input id="search" type="search" placeholder="Search encounter or zone (Ctrl+F)" aria-label="Search fights by encounter or zone"
+        aria-describedby="search-status" title="Enter or F3: next match. Shift+Enter or Shift+F3: previous. Esc: clear." spellcheck="false" autocomplete="off">
+      <span id="search-status" class="muted" role="status"></span>
+    </div>
     <p id="empty" class="muted">Waiting for ACT's encounter list.</p>
     <table id="encounters" hidden>
       <thead>

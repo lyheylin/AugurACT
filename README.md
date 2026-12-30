@@ -38,6 +38,8 @@ dependency DLLs.
 ## Use the plugin
 
 - **Encounters:** the tab lists ACT's encounters. Select one to see its timeline.
+- **Search:** Ctrl+F goes to the Encounters tab's search box, which matches encounter (mob) and zone names.
+  Enter, F3 or Ctrl+F again moves to the next match; add Shift for the previous one. Esc clears it.
 - **Add +:** records the fight's encounter under its zone and main NPCs, with its adds. Once the encounter is
   recorded, the button becomes **View encounter →**, which opens it on the Encounters data tab.
 - **Event texts:** each fight's emotes, NPC speech and narration, grouped by text. Add them to the recorded
