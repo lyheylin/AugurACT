@@ -19,10 +19,11 @@ internal static class TextsCommand
 
         var options = TimelineCommand.Options(data);
         var timer = Stopwatch.StartNew();
+        var stages = LogFiles.ReadStages(files);
         var results = new ConcurrentBag<TimelinePage.Fight>();
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
         {
-            foreach (var fight in TimelineCommand.Scan(file, options, s => s.EventTexts.Count > 0))
+            foreach (var fight in TimelineCommand.Scan(file, options, s => s.EventTexts.Count > 0, stages[file]))
             {
                 results.Add(fight);
             }
@@ -32,7 +33,7 @@ internal static class TextsCommand
         foreach (var fight in fights)
         {
             var at = DateTimeOffset.FromUnixTimeSeconds(fight.Start).ToLocalTime();
-            Console.WriteLine($"\n== {fight.Title} · {fight.Zone} · {at:yyyy-MM-dd HH:mm} · {fight.Source}");
+            Console.WriteLine($"\n== {fight.Title} · {fight.Zone}{(fight.Stage == null ? "" : $" · stage {fight.Stage}")} · {at:yyyy-MM-dd HH:mm} · {fight.Source}");
             foreach (var group in fight.Summary.EventTexts)
             {
                 var seen = group.Parts.Where(p => p.Slot != null && p.Values!.Count > 1 && p.Slot != "player")

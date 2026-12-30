@@ -150,7 +150,7 @@ function fillRow(encounter) {
   const waiting = encounter.state === 'pending' ? '…' : encounter.state === 'error' ? '?' : '';
   const cells = [
     encounter.title,
-    encounter.zone || '',
+    zoneText(encounter),
     start ? when(start) : '',
     start && end > start ? duration(end - start) : '',
     ...columns.map((column) => (summary ? column.value(summary) || '' : waiting)),
@@ -158,11 +158,14 @@ function fillRow(encounter) {
   cells.forEach((text, i) => { row.cells[i].textContent = text; });
   paintSearch(encounter);
   row.cells[0].title = encounter.title;
-  row.cells[1].title = encounter.zone || '';
+  row.cells[1].title = zoneText(encounter);
   row.classList.toggle('pending', encounter.state === 'pending');
   row.title = encounter.state === 'error' ? `${encounter.error} Click to try again.` : encounter.source || '';
   fillAction(encounter);
 }
+
+// The zone cell: the zone (for an Untold dungeon, with its stage band) and the stage the fight was at.
+const zoneText = (encounter) => [encounter.zone, encounter.stage && `stage ${encounter.stage}`].filter(Boolean).join(' · ');
 
 // ---- search ----
 
@@ -172,7 +175,7 @@ function fillRow(encounter) {
 let searchCurrent = null; // the encounter of the current match
 
 const searchQuery = () => $('search').value.trim().toLowerCase();
-const searchFields = (encounter) => [encounter.title || '', encounter.zone || ''];
+const searchFields = (encounter) => [encounter.title || '', zoneText(encounter)];
 const isMatch = (encounter, query) => !!query && searchFields(encounter).some((text) => text.toLowerCase().includes(query));
 
 // The matching fights, in table order.
@@ -499,7 +502,7 @@ const dialog = $('update-dialog');
 
 function openUpdate(encounter) {
   pendingUpdate = encounter;
-  $('update-source').textContent = [encounter.title, encounter.start && when(encounter.start), encounter.zone].filter(Boolean).join(' · ');
+  $('update-source').textContent = [encounter.title, encounter.start && when(encounter.start), zoneText(encounter)].filter(Boolean).join(' · ');
   $('update-status').textContent = 'Loading this fight’s NPCs…';
   $('update-status').classList.remove('error');
   $('update-npcs').replaceChildren();
@@ -1454,7 +1457,7 @@ if (inline) {
   $('page-title').textContent = report.title || 'AugurACT';
   document.title = report.title || 'AugurACT';
   const list = report.fights.map((f, i) => {
-    const encounter = upsert({ id: String(i), title: f.title, zone: f.zone, start: f.start, end: f.end, source: f.source }, false);
+    const encounter = upsert({ id: String(i), title: f.title, zone: f.zone, stage: f.stage, start: f.start, end: f.end, source: f.source }, false);
     applySummary(encounter, f.summary);
     return encounter;
   });

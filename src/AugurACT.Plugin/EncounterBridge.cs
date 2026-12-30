@@ -31,6 +31,9 @@ namespace AugurACT.Plugin
         private readonly Dictionary<string, WeakReference> encounters = new Dictionary<string, WeakReference>();
         private readonly Dictionary<string, EncounterSummary> summaries = new Dictionary<string, EncounterSummary>();
         private readonly Thread worker;
+        // Untold dungeon stages, from ACT's lines as it reads them and from the log file it was reading already.
+        private readonly UntoldStages stages = new UntoldStages();
+        private readonly UntoldStages.Reader liveStages;
         private EncounterStore? store;
         private ScanOptions? scanOptions;
         private bool stopping;
@@ -44,8 +47,51 @@ namespace AugurACT.Plugin
             this.setStatus = setStatus;
             this.storePath = storePath;
             this.images = images;
+            liveStages = stages.NewReader();
             worker = new Thread(Work) { IsBackground = true, Name = "AugurACT analysis", Priority = ThreadPriority.BelowNormal };
             worker.Start();
+            new Thread(ReadStagesFromLog) { IsBackground = true, Name = "AugurACT stages", Priority = ThreadPriority.BelowNormal }.Start();
+        }
+
+        // Called on ACT's parse thread with every line it reads, live or imported.
+        public void OnLogLine(string line)
+        {
+            liveStages.Feed(line);
+        }
+
+        // Fights ACT parsed before the plugin was enabled had their stage committed before it could see the lines, so
+        // the log ACT is reading is read once for them. The list is sent again when that finds a stage.
+        private void ReadStagesFromLog()
+        {
+            try
+            {
+                var path = ActGlobals.oFormActMain.LogFilePath;
+                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                {
+                    return;
+                }
+
+                var reader = stages.NewReader();
+                var found = false;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var text = new StreamReader(stream))
+                {
+                    string? line;
+                    while ((line = text.ReadLine()) != null && !stopping)
+                    {
+                        found |= reader.Feed(line);
+                    }
+                }
+
+                if (found && !stopping)
+                {
+                    OnUiThread(SendList);
+                }
+            }
+            catch (Exception ex)
+            {
+                ActGlobals.oFormActMain.WriteExceptionLog(ex, "AugurACT: reading Untold stages from the log failed");
+            }
         }
 
         // Called on the UI thread with a message from the page.
@@ -280,7 +326,7 @@ namespace AugurACT.Plugin
                 }
                 else
                 {
-                    message.Zone = encounter.ZoneName ?? "";
+                    message.Zone = ZoneOf(encounter);
                     message.Npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages);
                 }
             }
@@ -312,7 +358,7 @@ namespace AugurACT.Plugin
                 {
                     var npcs = EncounterNpcsMessage.Collect(Enemies(encounter), summary.Barrages).Select(n => n.Name);
                     var current = Store();
-                    message.Result = current.Update(encounter.ZoneName, bosses, npcs, summary.Barrages, DateTime.Now, folder);
+                    message.Result = current.Update(ZoneOf(encounter), bosses, npcs, summary.Barrages, DateTime.Now, folder);
                     current.Save(storePath);
                     setStatus(message.Result.IsNew ? $"Encounter added: {message.Result.Name}" : $"Fight added to {message.Result.Name}");
                 }
@@ -797,7 +843,7 @@ namespace AugurACT.Plugin
             }
         }
 
-        private static EncounterInfo? Describe(EncounterData encounter)
+        private EncounterInfo? Describe(EncounterData encounter)
         {
             // Each zone's merged "All" entry repeats its encounters; the active one is still being parsed.
             if (encounter.Active || string.Equals(encounter.Title, "All", StringComparison.OrdinalIgnoreCase))
@@ -815,12 +861,17 @@ namespace AugurACT.Plugin
             {
                 Id = Id(encounter),
                 Title = encounter.Title ?? "",
-                Zone = encounter.ZoneName ?? "",
+                Zone = ZoneOf(encounter),
+                Stage = stages.StageAt(encounter.ZoneName, Epoch(encounter.StartTime)),
                 Start = Epoch(encounter.StartTime),
                 End = Epoch(encounter.EndTime),
                 Lines = lines,
             };
         }
+
+        // ACT's zone name, with the Untold dungeon's stage band behind it (UntoldStages). The list, the encounters data and the
+        // page's matching between them all use this; the analysis keeps ACT's name, which the boss catalog knows.
+        private string ZoneOf(EncounterData encounter) => stages.Label(encounter.ZoneName, Epoch(encounter.StartTime));
 
         private static string Id(EncounterData encounter)
         {

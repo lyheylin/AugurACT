@@ -27,10 +27,11 @@ internal static class TimelineCommand
         }
 
         var timer = Stopwatch.StartNew();
+        var stages = LogFiles.ReadStages(files);
         var results = new ConcurrentBag<TimelinePage.Fight>();
         Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, file =>
         {
-            foreach (var fight in Scan(file, options, s => s.MechanicEvents > 0))
+            foreach (var fight in Scan(file, options, s => s.MechanicEvents > 0, stages[file]))
             {
                 results.Add(fight);
             }
@@ -47,8 +48,9 @@ internal static class TimelineCommand
     // Config\AugurACT.encounters.json, if one is given.
     public static ScanOptions Options(string? data) => data == null ? ScanOptions.None : ScanOptions.From(EncounterStore.Load(data));
 
-    // Fights of at least MinFightSeconds whose summary passes keep.
-    public static IEnumerable<TimelinePage.Fight> Scan(string path, ScanOptions options, Func<EncounterSummary, bool> keep)
+    // Fights of at least MinFightSeconds whose summary passes keep. With stages, an Untold dungeon's zone has the
+    // stage band the fight was in behind it, and the fight its stage, as the plugin's list shows them.
+    public static IEnumerable<TimelinePage.Fight> Scan(string path, ScanOptions options, Func<EncounterSummary, bool> keep, UntoldStages? stages = null)
     {
         var self = LogFiles.LoggerName(path);
         var open = new List<(LogFight Fight, EncounterSummary.Builder Builder, Dictionary<string, int> Npcs)>();
@@ -85,7 +87,9 @@ internal static class TimelineCommand
             var summary = builder.Finish();
             if (keep(summary))
             {
-                yield return new TimelinePage.Fight(Title(fight, npcs, summary.Players), fight.Zone, Path.GetFileName(path), fight.Start, fight.End, summary);
+                var zone = stages == null || fight.Zone == null ? fight.Zone : stages.Label(fight.Zone, fight.Start);
+                var stage = stages?.StageAt(fight.Zone, fight.Start);
+                yield return new TimelinePage.Fight(Title(fight, npcs, summary.Players), zone, Path.GetFileName(path), fight.Start, fight.End, summary, stage);
             }
         }
     }

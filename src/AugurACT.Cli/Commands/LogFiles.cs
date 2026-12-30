@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using AugurACT.Core.Encounters;
 
 namespace AugurACT.Cli.Commands;
 
@@ -32,6 +33,35 @@ internal static class LogFiles
             .Distinct()
             .OrderBy(f => f, StringComparer.Ordinal)
             .ToList();
+    }
+
+    // The Untold dungeon stages each character's logs show (UntoldStages), by file. A character's files are read in
+    // order, so a stage committed at the end of one file still holds for the instance in the next.
+    public static Dictionary<string, UntoldStages> ReadStages(IReadOnlyList<string> files)
+    {
+        var byFile = new Dictionary<string, UntoldStages>();
+        var characters = files.GroupBy(f => LoggerName(f) ?? f).Select(g => (Stages: new UntoldStages(), Files: g.ToList())).ToList();
+        foreach (var (stages, list) in characters)
+        {
+            foreach (var file in list)
+            {
+                byFile[file] = stages;
+            }
+        }
+
+        Parallel.ForEach(characters, character =>
+        {
+            var reader = character.Stages.NewReader();
+            foreach (var file in character.Files)
+            {
+                foreach (var line in File.ReadLines(file))
+                {
+                    reader.Feed(line);
+                }
+            }
+        });
+
+        return byFile;
     }
 
     // The logging character, from the eq2log_<Character> file name.

@@ -229,6 +229,10 @@ namespace AugurACT.Core.Host
 
         [DataMember(Name = "lines", Order = 5)]
         public int Lines { get; set; }
+
+        // An Untold dungeon's committed stage; Zone has its band (UntoldStages).
+        [DataMember(Name = "stage", Order = 6, EmitDefaultValue = false)]
+        public int? Stage { get; set; }
     }
 
     [DataContract]

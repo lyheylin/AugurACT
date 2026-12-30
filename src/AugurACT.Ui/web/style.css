@@ -98,7 +98,7 @@ th { position: sticky; top: 0; z-index: 1; background: var(--panel); font-weight
 #encounters { table-layout: auto; }
 tr.encounter { cursor: pointer; }
 tr.encounter td:nth-child(1) { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
-tr.encounter td:nth-child(2) { max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+tr.encounter td:nth-child(2) { max-width: 480px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 tr.encounter:hover { background: var(--hover); }
 tr.encounter.expanded { background: var(--selected); }
 tr.encounter.expanded td { border-bottom-color: transparent; }
